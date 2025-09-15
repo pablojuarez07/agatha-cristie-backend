@@ -1,1 +1,4 @@
-# Backend
+- Crear entorno virtual con "python3 -m venv .venv"
+- En caso de ya aparecer la carpeta (venv), activar el entorno virtual con "source .venv/bin/activate"
+- ejecutar la aplicacion base mediante "fastapi dev main.py"
+- en caso de no funcionar hacer "pip install[standard]" (no deberia ser necesario)
