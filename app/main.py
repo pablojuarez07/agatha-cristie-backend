@@ -1,10 +1,5 @@
-from typing import Annotated
 from fastapi import FastAPI,Depends
-from api.routes import router as api_router
-from app.database import SessionLocal, engine
-from sqlalchemy.orm import Session
-from app import models
-
+from app.api.routes import router as api_router
 
 app = FastAPI(title="API Juego de Cartas", version="1.0")
 

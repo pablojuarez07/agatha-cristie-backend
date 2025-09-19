@@ -48,47 +48,39 @@ async def crear_partida(newgame: GameBase, db: db_dependency):
     db.commit()
     """Crea una nueva partida"""
 
+"ESTE ENDPOINT SOLO ESTA PARA PROBAR LA BASE DE DATOS, LUEGO SE QUITA"""
 @router.post("/crear_jugador", status_code=status.HTTP_201_CREATED)
 async def crear_jugador(newplayer: PlayerBase, db: db_dependency):
     db_player = models.Player(**newplayer.model_dump())
     db.add(db_player)
     db.commit()
     """Crea una nueva partida"""
-    
 
-@router.post("/unirse_partida", response_model=dict)
+@router.post("/unirse_partida/{player_id}/{game_id}", response_model=dict)
 async def unirse_partida(join_data):
     """Unirse a una partida existente"""
-    return join_game_logic(join_data)
+    return True
 
 @router.put("/iniciar_partida/{game_id}", response_model=dict)
 async def iniciar_partida(game_id: int, player_id: int):
     """Iniciar una partida"""
     # Esta función se implementaría de manera similar
-    return {"game_id": game_id, "player_id": player_id}
+    return True
 
-@router.put("/descartar", response_model=dict)
+@router.put("/descartar/{card_id}/{player_id}", response_model=dict)
 async def descartar(discard_data):
     """Descartar cartas"""
     # Esta función se implementaría de manera similar
-    return {
-        "game_id": discard_data.game_id,
-        "player_id": discard_data.player_id,
-        "cards": [discard_data.carta_id]
-    }
+    return True
 
 @router.put("/pasar_turno", response_model=dict)
 async def pasar_turno(game_id: int, player_id: int):
     """Pasar turno"""
     # Esta función se implementaría de manera similar
-    return {"game_id": game_id, "player_id": player_id}
+    return True
 
 @router.put("/robar/{player_id}", response_model=dict)
 async def robar(player_id: int, robar_data):
     """Robar cartas"""
     # Esta función se implementaría de manera similar
-    return {
-        "game_id": robar_data.game_id,
-        "player_id": player_id,
-        "cards": robar_data.cards
-    }
+    return True

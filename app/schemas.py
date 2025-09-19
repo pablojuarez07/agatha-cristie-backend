@@ -19,7 +19,7 @@ class SecretBase(BaseModel):
     description: str
 
 class PlayerBase(BaseModel):
-    id: int
+    player_id: int
     name: str
     birthday: Optional[date] = None
     #cards: List[CardBase] = []
@@ -27,7 +27,7 @@ class PlayerBase(BaseModel):
     #murderer: bool = False
 
 class GameBase(BaseModel):
-    id: int
+    game_id: int
     state: GameStateBase
     max_players: int
     min_players: int
