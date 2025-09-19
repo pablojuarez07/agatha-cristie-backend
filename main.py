@@ -1,8 +1,11 @@
 from fastapi import FastAPI
+from api.routes import router as api_router
 
-app = FastAPI()
+app = FastAPI(title="API Juego de Cartas", version="1.0")
 
+# Incluir las rutas de la API
+app.include_router(api_router)
 
 @app.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "API Juego de Cartas - Bienvenido"}
