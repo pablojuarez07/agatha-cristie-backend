@@ -10,30 +10,32 @@ class GameStateBase(str, Enum):
 
 class CardBase(BaseModel):
     card_id: int
+    game_id: int
+    player_id: int
     card_type: str
     description: str
+    discarded: bool = False
 
 class SecretBase(BaseModel):
     secret_id: int
+    game_id: int
+    player_id: int
     secret_type: str
     description: str
 
 class PlayerBase(BaseModel):
     player_id: int
+    partida_id: int
     name: str
     birthday: Optional[date] = None
-    #cards: List[CardBase] = []
     avatar: str
-    #murderer: bool = False
+    murderer: bool = False
 
 class GameBase(BaseModel):
     game_id: int
     state: GameStateBase
     max_players: int
     min_players: int
-    #players: List[PlayerBase] = []
     host_id: int
-    #deck_regular: List[CardBase] = []
-    #deck_discard: List[CardBase] = []
 
 # Schemas para requests/responses

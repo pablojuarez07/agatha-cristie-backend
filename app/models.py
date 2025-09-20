@@ -6,21 +6,27 @@ class Player(Base):
     __tablename__ = "player"
 
     player_id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(50), index=True, nullable=False)
+    partida_id = Column(Integer, ForeignKey("game.game_id"), nullable=False)
     birthday = Column(String(50), nullable=False)
     avatar = Column(String(50), nullable=True)
+    murderer =  Column(Boolean, nullable=False)
 
 class Card(Base):
     __tablename__ = "cards"
 
     card_id = Column(Integer, primary_key=True, index=True)
+    partida_id = Column(Integer, ForeignKey("game.game_id"), nullable=False)
+    player_id = Column(Integer, ForeignKey("player.player_id"), nullable=True) 
     card_type = Column(String(50), nullable=False)
     description = Column(String(50), nullable=False)
+    discarded =  Column(Boolean, nullable=False)
 
 class Secret(Base):
     __tablename__ = "secrets"
 
     secret_id = Column(Integer, primary_key=True, index=True)
+    partida_id = Column(Integer, ForeignKey("game.game_id"), nullable=False)
+    player_id = Column(Integer, ForeignKey("player.player_id"), nullable=True) 
     card_type = Column(String(50), nullable=False)
     description = Column(String(50), nullable=False)
 
