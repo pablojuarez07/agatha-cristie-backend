@@ -12,6 +12,7 @@ from app.crud import (
     join_game_logic
 )
 from app.schemas import *
+from app.game.services import *
 
 router = APIRouter()
 
@@ -79,8 +80,29 @@ async def pasar_turno(game_id: int, player_id: int):
     # Esta función se implementaría de manera similar
     return True
 
-@router.put("/robar/{player_id}", response_model=dict)
-async def robar(player_id: int, robar_data):
+@router.put("/robar/{game_id}/{player_id}", response_model=StolenDTO)
+async def robar(game_id: int,
+                player_id: int,
+                db=Depends(get_db)) -> StolenDTO:
     """Robar cartas"""
-    # Esta función se implementaría de manera similar
-    return True
+
+    game_service = GameService(db)
+    player_service = PlayerService(db)
+
+    # WARNING: este valor tiene que ser un  valor constante definido
+    # lo dejo que sea negativo por algun error para identificar
+    
+    amount = 6 - player_service.player_hand_count(game_id, player_id)
+     
+    stolen_cards = game_service.give_normal_card(game_id, player_id, amount)
+    remaining = game_service.remaining_cards(game_id)
+
+    stolen_cards_dto = [CardBase.from_orm(c) for c in stolen_cards]
+
+    # falta implementar paso del DTO por websocket
+    return StolenDTO( 
+        game_id=game_id,
+        player_id=player_id,
+        stolen_cards=stolen_cards,
+        remaining=remaining
+    )
