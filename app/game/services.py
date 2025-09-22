@@ -1,6 +1,7 @@
 from typing import List, Optional
 from app.models import Game, Card
 from app.player.services import PlayerService
+from sqlalchemy import select, func, update
 
 """
     hay que crear una organizacion para player 

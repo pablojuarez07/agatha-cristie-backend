@@ -43,4 +43,15 @@ class StolenDTO(BaseModel):
     player_id: int
     stolen_cards: List[CardBase]
     remaining: int
+
+class DiscardRequest(BaseModel):
+    player_id: int
+    game_id: int
+    card_ids: List[int]  # Lista de IDs de cartas a descartar
+
+class PlayerHandResponse(BaseModel):
+    player_id: int
+    game_id: int
+    hand: List[CardBase]  # Cartas actuales en la mano del jugador
+    discarded_cards: List[CardBase]  # Cartas que fueron descartadas
 # Schemas para requests/responses

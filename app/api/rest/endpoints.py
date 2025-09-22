@@ -3,6 +3,8 @@ from typing import List, Annotated
 from app import models
 from app.database import SessionLocal, engine
 from sqlalchemy.orm import Session
+from app.schemas import PlayerHandResponse
+from app.crud import get_player_hand_logic
 #from core.models import GameCreate, JoinGameRequest, DiscardRequest, RobarRequest
 from app.crud import (
     get_all_games_logic,
@@ -106,3 +108,8 @@ async def robar(game_id: int,
         stolen_cards=stolen_cards,
         remaining=remaining
     )
+    
+@router.get("/jugador/{player_id}/partida/{game_id}/mano", response_model=PlayerHandResponse)
+async def obtener_mano_jugador(player_id: int, game_id: int, db: db_dependency):
+    """Obtener las cartas en la mano de un jugador"""
+    return get_player_hand_logic(player_id, game_id, db)
