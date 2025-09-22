@@ -1,192 +1,69 @@
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from app import schemas
+from collections import defaultdict
 
-router = APIRouter()
-
-@router.websocket("/ws/partida_empieza")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
-    try:
-        while True:
-            data = await websocket.receive_json()
-            try:
-                game = schemas.GameBase(**data)
-            except Exception as e:
-                await websocket.send_json({"error": str(e)})
-                continue
-            
-            response =  {
-                "game_id": f"{game.game_id}",
-                "state": f"{game.state}"
-            }
-            await websocket.send_json(response)
-    except WebSocketDisconnect:
-        print("Cliente desconectado")
+websocket_router = APIRouter()
 
 
-@router.websocket("/ws/partida_creada")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
-    try:
-        while True:
-            data = await websocket.receive_json()
-            try:
-                game = schemas.GameBase(**data)
-            except Exception as e:
-                await websocket.send_json({"error": str(e)})
-                continue
-            
-            response =  {
-                "game_id": f"{game.game_id}",
-                "state": f"{game.state}",
-                "min_players": f"{game.min_players}",
-                "max_players": f"{game.max_players}",
-                # "players_count": f"{game.players_count}"
-            }
-            await websocket.send_json(response)
-    except WebSocketDisconnect:
-        print("Cliente desconectado")
-        
-        
-@router.websocket("/ws/jugador_entro")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
-    try:
-        while True:
-            data = await websocket.receive_json()
-            try:
-                game = schemas.GameBase(**data)
-                player = schemas.PlayerBase(**data)
-            except Exception as e:
-                await websocket.send_json({"error": str(e)})
-                continue
-            
-            response =  {
-                "game_id": f"{game.game_id}",
-                "state": f"{game.state}",
-                # "players": f"{game.players_count}"
-                "player_id": f"{player.player_id}",
-                "player_name": f"{player.name}",
-                "player_birthday": f"{player.birthday}",
-                "player_avatar": f"{player.avatar}"
-            }
-            await websocket.send_json(response)
-    except WebSocketDisconnect:
-        print("Cliente desconectado")
-        
-        
-@router.websocket("/ws/jugador_descarta")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
-    try:
-        while True:
-            data = await websocket.receive_json()
-            try:
-                game = schemas.GameBase(**data)
-                player = schemas.PlayerBase(**data)
-                # cards = [schemas.CardBase(**data)] ???
-            except Exception as e:
-                await websocket.send_json({"error": str(e)})
-                continue
-            
-            response =  {
-                "game_id": f"{game.game_id}",
-                "player_id": f"{player.player_id}",
-                "player": f"{player}",
-                # "deck_d": f"{cards}" ???
-            }
-            await websocket.send_json(response)
-    except WebSocketDisconnect:
-        print("Cliente desconectado")
-        
-        
-@router.websocket("/ws/jugador_repone")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
-    try:
-        while True:
-            data = await websocket.receive_json()
-            try:
-                game = schemas.GameBase(**data)
-                player = schemas.PlayerBase(**data)
-                # cards = [schemas.CardBase(**data)] ???
-            except Exception as e:
-                await websocket.send_json({"error": str(e)})
-                continue
-            
-            response =  {
-                "game_id": f"{game.game_id}",
-                "player_id": f"{player.player_id}",
-                "player": f"{player}",
-                # "deck_d": f"{cards}" ???
-            }
-            await websocket.send_json(response)
-    except WebSocketDisconnect:
-        print("Cliente desconectado")
-        
+class ConnectionManager:
+    def __init__(self):
+        # Lista de partidas = todos en la lista de partidas
+        self.lobby_connections: list[WebSocket] = []
 
-@router.websocket("/ws/cambio_de_turno")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
+        # Partidas = diccionario {partida_id: [websockets]}
+        self.partida_connections: dict[str, list[WebSocket]] = defaultdict(list)
+
+    # Lista de partidas
+    async def connect_lobby(self, websocket: WebSocket):
+        await websocket.accept()
+        self.lobby_connections.append(websocket)
+
+    def disconnect_lobby(self, websocket: WebSocket):
+        if websocket in self.lobby_connections:
+            self.lobby_connections.remove(websocket)
+
+    async def broadcast_lobby(self, message: str):
+        """Enviar mensaje a todos los que están en el lobby"""
+        for ws in self.lobby_connections:
+            await ws.send_text(message)
+
+    # Partida
+    async def connect_partida(self, partida_id: str, websocket: WebSocket):
+        await websocket.accept()
+        self.partida_connections[partida_id].append(websocket)
+
+    def disconnect_partida(self, partida_id: str, websocket: WebSocket):
+        if websocket in self.partida_connections[partida_id]:
+            self.partida_connections[partida_id].remove(websocket)
+        # limpiar lista si quedó vacía
+        if not self.partida_connections[partida_id]:
+            del self.partida_connections[partida_id]
+
+    async def broadcast_partida(self, partida_id: str, message: str):
+        """Enviar mensaje solo a los jugadores de una partida"""
+        for ws in self.partida_connections.get(partida_id, []):
+            await ws.send_text(message)
+
+
+manager = ConnectionManager()
+
+
+# Endpoint WS Lista de partidas
+@websocket_router.websocket("/ws/partidas")
+async def ws_lobby(websocket: WebSocket):
+    await manager.connect_lobby(websocket)
     try:
         while True:
-            data = await websocket.receive_json()
-            try:
-                game = schemas.GameBase(**data)
-                player = schemas.PlayerBase(**data)
-            except Exception as e:
-                await websocket.send_json({"error": str(e)})
-                continue
-            
-            response =  {
-                "game_id": f"{game.game_id}",
-                "player_id": f"{player.player_id}"
-            }
-            await websocket.send_json(response)
+            _ = await websocket.receive_text()
     except WebSocketDisconnect:
-        print("Cliente desconectado")
-        
-        
-@router.websocket("/ws/jugador_salteo_turno")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
+        manager.disconnect_lobby(websocket)
+
+
+# Endpoint WS Partida
+@websocket_router.websocket("/ws/partida/{game_id}")
+async def ws_partida(websocket: WebSocket, game_id: str):
+    await manager.connect_partida(game_id, websocket)
     try:
         while True:
-            data = await websocket.receive_json()
-            try:
-                game = schemas.GameBase(**data)
-                player = schemas.PlayerBase(**data)
-            except Exception as e:
-                await websocket.send_json({"error": str(e)})
-                continue
-            
-            response =  {
-                "game_id": f"{game.game_id}",
-                "player_id": f"{player.player_id}"
-            }
-            await websocket.send_json(response)
+            _ = await websocket.receive_text()
     except WebSocketDisconnect:
-        print("Cliente desconectado")
-        
-        
-@router.websocket("/ws/partida_termino")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
-    try:
-        while True:
-            data = await websocket.receive_json()
-            try:
-                game = schemas.GameBase(**data)
-                player = schemas.PlayerBase(**data)
-            except Exception as e:
-                await websocket.send_json({"error": str(e)})
-                continue
-            
-            response =  {
-                "game_id": f"{game.game_id}",
-                "state": f"{game.state}",
-                "player_id": f"{player.player_id}"
-            }
-            await websocket.send_json(response)
-    except WebSocketDisconnect:
-        print("Cliente desconectado")
+        manager.disconnect_partida(game_id, websocket)

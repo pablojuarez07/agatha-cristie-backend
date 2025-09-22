@@ -3,6 +3,7 @@ from typing import List, Annotated
 from app import models
 from app.database import SessionLocal, engine
 from sqlalchemy.orm import Session
+from app.api.websocket.endpoints import manager # es para el websocket 
 #from core.models import GameCreate, JoinGameRequest, DiscardRequest, RobarRequest
 from app.crud import (
     get_all_games_logic,
