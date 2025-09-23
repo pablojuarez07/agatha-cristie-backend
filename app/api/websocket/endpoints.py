@@ -1,0 +1,59 @@
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from collections import defaultdict
+import uuid
+
+websocket_router = APIRouter()
+
+
+class ConnectionManager:
+    def __init__(self):
+        # Cada conexión: (game_id, ws_id, websocket)
+        self.connections: list[tuple[str | None, str, WebSocket]] = []
+
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        ws_id = str(uuid.uuid4())
+        game_id = None
+        self.connections.append((game_id, ws_id, websocket))
+        await websocket.send_text(f"WebSocket ID: {ws_id}")
+
+    async def disconnect(self, websocket: WebSocket):
+        self.connections = [
+            (g, w, ws) for (g, w, ws) in self.connections if ws != websocket
+        ]
+        
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+
+    async def broadcast(self, message: str, game_id: str | None = None):
+        """
+        Enviar mensaje:
+        - Si game_id = None → a todos (ej. lobby)
+        - Si game_id = X → solo a los que están en esa partida
+        """
+        for g, w, ws in self.connections:
+            if game_id is None or g == game_id:
+                await ws.send_text(message)
+
+    def set_game(self, ws_id: str, game_id: str | None):
+        """Actualizar el game_id de una conexión"""
+        for i, (g, w, ws) in enumerate(self.connections):
+            if w == ws_id:
+                self.connections[i] = (game_id, ws_id, ws)
+                break
+
+
+manager = ConnectionManager()
+
+
+# Endpoint WS
+@websocket_router.websocket("/ws/partidas")
+async def ws(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            _ = await websocket.receive_text()
+    except WebSocketDisconnect:
+        await manager.disconnect(websocket)
