@@ -3,6 +3,7 @@ from urllib import request
 from fastapi import HTTPException, status
 from app.models import Game, Player, Card, Secret
 from app.api.websocket.endpoints import manager
+from app.schemas import *
 
 def get_all_games_logic() -> List[Dict]:
     """Obtener todas las partidas"""
@@ -79,8 +80,14 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
         # Obtener todas las cartas del jugador que no están descartadas
         player_cards = db.query(Card).filter(
             Card.player_id == player_id,
-            Card.partida_id == game_id,
+            Card.game_id == game_id,
             Card.discarded == False
+        ).all()
+        
+        discarded_cards = db.query(Card).filter(
+            Card.player_id == player_id,
+            Card.game_id == game_id,
+            Card.discarded == True
         ).all()
         
         return {
@@ -92,6 +99,13 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
                     "card_type": card.card_type,
                     "description": card.description
                 } for card in player_cards
+            ],
+            "discarded_cards": [
+                {
+                    "card_id": card.card_id,
+                    "card_type": card.card_type,
+                    "description": card.description
+                } for card in discarded_cards
             ]
         }
     except Exception as e:
@@ -110,7 +124,7 @@ def discard_cards_logic(discard_data: Dict, db) -> Dict:
         # Verificar que el jugador existe
         player = db.query(Player).filter(
             Player.player_id == player_id,
-            Player.partida_id == game_id
+            Player.game_id == game_id
         ).first()
         
         if not player:
@@ -123,7 +137,7 @@ def discard_cards_logic(discard_data: Dict, db) -> Dict:
         valid_cards = db.query(Card).filter(
             Card.card_id.in_(card_ids),
             Card.player_id == player_id,
-            Card.partida_id == game_id,
+            Card.game_id == game_id,
             Card.discarded == False
         ).all()
         

@@ -94,8 +94,8 @@ async def robar(game_id: int,
         remaining=remaining
     )
     
-@router.get("/jugador/mano/{player_id}/{game_id}", response_model=PlayerHandResponse)
-async def obtener_mano_jugador(player_id: int, game_id: int, db: db_dependency):
+@router.get("/jugador/{player_id}/partida/{game_id}/mano", response_model=PlayerHandResponse)
+async def obtener_mano_jugador(player_id: int, game_id: int, db: Session = Depends(get_db)):
     """Obtener las cartas en la mano de un jugador"""
     return get_player_hand_logic(player_id, game_id, db)
 
