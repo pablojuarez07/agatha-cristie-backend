@@ -1,11 +1,35 @@
 from typing import List, Dict
+from urllib import request
 from fastapi import HTTPException, status
 from app.models import Game, Player, Card, Secret
 from app.schemas import *
+from app.api.websocket.endpoints import manager
 
-def get_all_games_logic() -> List[Dict]:
+async def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
-    return True
+    try:
+        games = db.query(Game).all()
+        game_list = [
+            {
+                "game_id": game.game_id,
+                "cant_players": db.query(Player).filter(Player.game_id == game.game_id).count(),
+                "state": game.state,
+                "max_players": game.max_players,
+                "min_players": game.min_players,
+                "host_id": game.host_id
+            }
+            for game in games
+        ]
+        await manager.broadcast({"titulo": "partida_creada", "datos": game_list})
+        return game_list
+    
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al obtener las partidas: {str(e)}"
+        )
+    finally:
+        db.close()
 
 def get_lobby_logic(game_id: int) -> Dict:
     """Obtener información del lobby"""
@@ -15,10 +39,49 @@ def get_game_started_logic(game_id: int) -> Dict:
     """Obtener información de partida iniciada"""
     return True
 
-def create_game_logic(game_data) -> Dict:
+def create_game_logic(game, player, ws_id, db) -> Dict:
     """Crear una nueva partida"""
-    # Guardar jugador si no existe
-    return True
+    try:
+        db_game = Game(
+            state="waiting",
+            max_players=game.max_players,
+            min_players=game.min_players,
+            host_id=None
+        )
+        db.add(db_game)
+        db.flush()
+        
+        db_player = Player(
+            game_id=db_game.game_id,
+            name=player.name,
+            birthday=player.birthday,
+            avatar=player.avatar,
+            murderer=False
+        )
+        db.add(db_player)
+        db.flush()
+        db_game.host_id = db_player.player_id
+        db.commit()
+
+        manager.set_game(ws_id, db_game.game_id)
+        
+        return {
+            "game_id": db_game.game_id,
+            "max_players": db_game.max_players,
+            "min_players": db_game.min_players,
+            "state": db_game.state,
+            "player_id": db_player.player_id,
+            "player_name": db_player.name,
+            "birthday": db_player.birthday,
+            "avatar": db_player.avatar
+        }
+        
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al crear la partida: {str(e)}"
+        )
 
 def join_game_logic(join_data) -> Dict:
     """Unirse a una partida existente"""

@@ -23,27 +23,27 @@ def get_db():
 
 db_dependency = Annotated[Session, Depends(get_db)]
 
-@router.get("/partidas", response_model=List[dict])
-async def get_partidas():
+@router.get("/partidas", response_model=List[GameBase])
+async def get_partidas(db: Session = Depends(get_db)):
     """Devuelve los datos de todas las partidas"""
-    return get_all_games_logic()
+    return await get_all_games_logic(db)
 
 @router.get("/partida/{game_id}/lobby", response_model=dict)
 async def get_lobby(game_id: int):
     """Devuelve la información del lobby"""
-    return get_lobby_logic(game_id)
+    return {"ok": True}
 
 @router.get("/partida/{game_id}/iniciada", response_model=dict)
 async def get_partida_iniciada(game_id: int):
     """Devuelve la información de la partida iniciada"""
-    return get_game_started_logic(game_id)
+    return {"ok": True}
 
-@router.post("/crear_partida", status_code=status.HTTP_201_CREATED)
-async def crear_partida(newgame: GameBase, db: db_dependency):
-    db_game = models.Game(**newgame.model_dump())
-    db.add(db_game)
-    db.commit()
+@router.post("/crear_partida/{ws_id}", status_code=status.HTTP_201_CREATED)
+async def crear_partida(request: CrearPartidaRequest, ws_id: str, db: Session = Depends(get_db)):
     """Crea una nueva partida"""
+    game = request.game
+    player = request.player
+    return create_game_logic(game, player, ws_id, db)
 
 @router.post("/unirse_partida/{player_id}/{game_id}", response_model=dict)
 async def unirse_partida(join_data):
@@ -53,8 +53,8 @@ async def unirse_partida(join_data):
 @router.put("/iniciar_partida/{game_id}", response_model=dict)
 async def iniciar_partida(game_id: int, player_id: int):
     """Iniciar una partida"""
-    # Esta función se implementaría de manera similar
-    return True
+
+    return {"ok": True}
 
 @router.put("/descartar", response_model=dict)
 async def descartar_cartas(discard_request: DiscardRequest, db: db_dependency):
@@ -64,8 +64,8 @@ async def descartar_cartas(discard_request: DiscardRequest, db: db_dependency):
 @router.put("/pasar_turno", response_model=dict)
 async def pasar_turno(game_id: int, player_id: int):
     """Pasar turno"""
-    # Esta función se implementaría de manera similar
-    return True
+    
+    return {"ok": True}
 
 @router.put("/robar/{game_id}/{player_id}", response_model=StolenDTO)
 async def robar(game_id: int,

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, Boolean
+from sqlalchemy import Column, Integer, String, ForeignKey, Boolean, Date
 from app.database import Base
 from sqlalchemy.orm import relationship
 
@@ -8,7 +8,7 @@ class Player(Base):
     player_id = Column(Integer, primary_key=True, index=True)
     game_id = Column(Integer, ForeignKey("game.game_id"), nullable=False)
     name = Column(String(50), nullable=False)
-    birthday = Column(String(50), nullable=False)
+    birthday = Column(Date, nullable=False)
     avatar = Column(String(50), nullable=True)
     murderer =  Column(Boolean, nullable=False)
     

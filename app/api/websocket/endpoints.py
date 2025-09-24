@@ -15,7 +15,7 @@ class ConnectionManager:
         ws_id = str(uuid.uuid4())
         game_id = None
         self.connections.append((game_id, ws_id, websocket))
-        await websocket.send_text(f"WebSocket ID: {ws_id}")
+        await websocket.send_json({"titulo": "websocket id", "datos": {"ws_id": ws_id}})
 
     async def disconnect(self, websocket: WebSocket):
         self.connections = [
