@@ -24,7 +24,6 @@ class SecretBase(BaseModel):
     description: str
 
 class PlayerBase(BaseModel):
-    game_id: int
     name: str
     birthday: Optional[date] = None
     avatar: str

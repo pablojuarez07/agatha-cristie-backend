@@ -106,22 +106,22 @@ async def crear_carta_prueba(db: db_dependency):
         # Crear algunas cartas de prueba para el jugador 1, partida 1
         cartas_prueba = [
             models.Card(
-                player_id=6, 
-                game_id=2, 
+                player_id=1, 
+                game_id=1, 
                 card_type="arma", 
                 description="Candelabro",
                 discarded=False
             ),
             models.Card(
-                player_id=6, 
-                game_id=2, 
+                player_id=1, 
+                game_id=1, 
                 card_type="lugar", 
                 description="Sala de billar",
                 discarded=False
             ),
             models.Card(
-                player_id=6, 
-                game_id=2, 
+                player_id=1, 
+                game_id=1, 
                 card_type="sospechoso", 
                 description="Srta. Escarlata",
                 discarded=False
@@ -138,8 +138,8 @@ async def crear_carta_prueba(db: db_dependency):
         raise HTTPException(status_code=500, detail=f"Error: {str(e)}")
 
 "ESTE ENDPOINT SOLO ESTA PARA PROBAR LA BASE DE DATOS, LUEGO SE QUITA"""
-@router.post("/crear_jugador", status_code=status.HTTP_201_CREATED)
+"""@router.post("/crear_jugador", status_code=status.HTTP_201_CREATED)
 async def crear_jugador(newplayer: PlayerBase, db: db_dependency):
     db_player = models.Player(**newplayer.model_dump())
     db.add(db_player)
-    db.commit()
+    db.commit()"""
