@@ -24,7 +24,7 @@ class SecretBase(BaseModel):
     description: str
 
 class PlayerBase(BaseModel):
-    partida_id: int
+    game_id: int
     name: str
     birthday: Optional[date] = None
     avatar: str
@@ -52,5 +52,5 @@ class PlayerHandResponse(BaseModel):
     player_id: int
     game_id: int
     hand: List[CardBase]  # Cartas actuales en la mano del jugador
-    discarded_cards: List[CardBase]  # Cartas que fueron descartadas
+    discarded_cards: List[CardBase] # Cartas que fueron descartadas
 # Schemas para requests/responses

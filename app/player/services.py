@@ -14,7 +14,7 @@ class PlayerService:
         """
         count = self._db.execute(
             select(func.count()).select_from(Card).where(
-                Card.partida_id == partida_id,
+                Card.game_id == partida_id,
                 Card.player_id == jugador_id,
                 Card.discarded.is_(False)
             )
