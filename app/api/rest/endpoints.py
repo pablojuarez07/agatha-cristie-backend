@@ -39,8 +39,11 @@ async def get_partida_iniciada(game_id: int):
     return {"ok": True}
 
 @router.post("/crear_partida/{ws_id}", status_code=status.HTTP_201_CREATED)
-async def crear_partida(request: CrearPartidaRequest, ws_id: str, db=db_dependency):
+async def crear_partida(request: CrearPartidaRequest, ws_id: str, db: Session = Depends(get_db)):
     """Crea una nueva partida"""
+    game = request.game
+    player = request.player
+    return create_game_logic(game, player, ws_id, db)
 
 @router.post("/unirse_partida/{player_id}/{game_id}", response_model=dict)
 async def unirse_partida(join_data):
