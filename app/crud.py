@@ -57,7 +57,7 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
         # Obtener todas las cartas del jugador que no están descartadas
         player_cards = db.query(Card).filter(
             Card.player_id == player_id,
-            Card.game_id == game_id,
+            Card.partida_id == game_id,
             Card.discarded == False
         ).all()
         
@@ -76,4 +76,69 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al obtener la mano del jugador: {str(e)}"
+        )
+
+def discard_cards_logic(discard_data: Dict, db) -> Dict:
+    """Descartar cartas de la mano de un jugador"""
+    try:
+        player_id = discard_data["player_id"]
+        game_id = discard_data["game_id"]
+        card_ids = discard_data["card_ids"]
+        
+        # Verificar que el jugador existe
+        player = db.query(Player).filter(
+            Player.player_id == player_id,
+            Player.partida_id == game_id
+        ).first()
+        
+        if not player:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Jugador no encontrado"
+            )
+        
+        # Verificar que las cartas pertenecen al jugador y no están descartadas
+        valid_cards = db.query(Card).filter(
+            Card.card_id.in_(card_ids),
+            Card.player_id == player_id,
+            Card.partida_id == game_id,
+            Card.discarded == False
+        ).all()
+        
+        if len(valid_cards) != len(card_ids):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Algunas cartas no son válidas para descartar"
+            )
+        
+        # Marcar las cartas como descartadas
+        discarded_cards_info = []
+        for card in valid_cards:
+            card.discarded = True
+            discarded_cards_info.append({
+                "card_id": card.card_id,
+                "card_type": card.card_type,
+                "description": card.description
+            })
+        
+        db.commit()
+        
+        # Obtener la mano actualizada del jugador
+        updated_hand = get_player_hand_logic(player_id, game_id, db)
+        
+        return {
+            "player_id": player_id,
+            "game_id": game_id,
+            "discarded_cards": discarded_cards_info,
+            "remaining_hand": updated_hand["hand"],
+            "message": f"Se descartaron {len(discarded_cards_info)} cartas correctamente"
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al descartar cartas: {str(e)}"
         )

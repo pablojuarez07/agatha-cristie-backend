@@ -34,7 +34,7 @@ class GameBase(BaseModel):
     state: GameStateBase
     max_players: int
     min_players: int
-    host_id: int
+    host_id: Optional[int] = None
     
 class CrearPartidaRequest(BaseModel):
     game: GameBase
