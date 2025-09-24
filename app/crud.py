@@ -4,7 +4,7 @@ from fastapi import HTTPException, status
 from app.models import Game, Player, Card, Secret
 from app.api.websocket.endpoints import manager
 
-async def get_all_games_logic(db) -> List[Dict]:
+def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
     try:
         games = db.query(Game).all()
@@ -19,7 +19,6 @@ async def get_all_games_logic(db) -> List[Dict]:
             }
             for game in games
         ]
-        await manager.broadcast({"titulo": "partida_creada", "datos": game_list})
         return game_list
     
     except Exception as e:
@@ -38,7 +37,7 @@ def get_game_started_logic(game_id: int) -> Dict:
     """Obtener información de partida iniciada"""
     return True
 
-def create_game_logic(game, player, ws_id, db) -> Dict:
+async def create_game_logic(game, player, ws_id, db) -> Dict:
     """Crear una nueva partida"""
     try:
         db_game = Game(
@@ -63,6 +62,17 @@ def create_game_logic(game, player, ws_id, db) -> Dict:
         db.commit()
 
         manager.set_game(ws_id, db_game.game_id)
+        await manager.broadcast({
+            "titulo": "partida_creada",
+            "datos": {
+                "game_id": db_game.game_id,
+                "cant_players": db.query(Player).filter(Player.game_id == db_game.game_id).count(),
+                "state": db_game.state,
+                "max_players": db_game.max_players,
+                "min_players": db_game.min_players,
+                "host_id": db_game.host_id
+            }
+        })
         
         return {
             "game_id": db_game.game_id,

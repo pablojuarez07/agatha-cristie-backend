@@ -26,7 +26,7 @@ db_dependency = Annotated[Session, Depends(get_db)]
 @router.get("/partidas", response_model=List[GameBase])
 async def get_partidas(db: Session = Depends(get_db)):
     """Devuelve los datos de todas las partidas"""
-    return await get_all_games_logic(db)
+    return get_all_games_logic(db)
 
 @router.get("/partida/{game_id}/lobby", response_model=dict)
 async def get_lobby(game_id: int):
@@ -43,7 +43,7 @@ async def crear_partida(request: CrearPartidaRequest, ws_id: str, db: Session = 
     """Crea una nueva partida"""
     game = request.game
     player = request.player
-    return create_game_logic(game, player, ws_id, db)
+    return await create_game_logic(game, player, ws_id, db)
 
 @router.post("/unirse_partida/{player_id}/{game_id}", response_model=dict)
 async def unirse_partida(join_data):
