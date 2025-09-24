@@ -55,12 +55,16 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
             "hand": [
                 {
                     "card_id": card.card_id,
+                    "game_id": card.game_id,
+                    "player_id": card.player_id,
                     "card_type": card.card_type,
                     "description": card.description
                 } for card in player_cards
             ],
             "discarded_cards": [
                 {
+                    "game_id": card.game_id,
+                    "player_id": card.player_id,
                     "card_id": card.card_id,
                     "card_type": card.card_type,
                     "description": card.description
