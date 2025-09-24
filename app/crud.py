@@ -1,4 +1,5 @@
 from typing import List, Dict
+from urllib import request
 from fastapi import HTTPException, status
 from app.models import Game, Player, Card, Secret
 
@@ -16,7 +17,25 @@ def get_game_started_logic(game_id: int) -> Dict:
 
 def create_game_logic(game_data) -> Dict:
     """Crear una nueva partida"""
-    # Guardar jugador si no existe
+    # agarra toda la data de la partida y la guarda en la base de datos
+    # agarra la data del jugador que crea la partida y la guarda en la base de datos
+    # asigna la partida al jugador
+    # edito el ws con el id de la partida
+    # manda la data de la partida al jugador que la creo
+    # game_data tiene esto: game, player, ws_id, db
+
+    db_game = Game(
+        state="waiting",
+        max_players=game_data.game.max_players,
+        min_players=game_data.game.min_players,
+    )
+    db_player = Player(
+        name=game_data.player.name,
+        birthday=game_data.player.birthday,
+        avatar=game_data.player.avatar,
+        murderer=game_data.player.murderer
+    )
+
     return True
 
 def join_game_logic(join_data) -> Dict:
