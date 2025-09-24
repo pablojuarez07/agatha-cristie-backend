@@ -4,7 +4,7 @@ from fastapi import HTTPException, status
 from app.models import Game, Player, Card, Secret
 from app.api.websocket.endpoints import manager
 
-def get_all_games_logic(db) -> List[Dict]:
+async def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
     try:
         games = db.query(Game).all()
@@ -14,11 +14,12 @@ def get_all_games_logic(db) -> List[Dict]:
                 "cant_players": db.query(Player).filter(Player.game_id == game.game_id).count(),
                 "state": game.state,
                 "max_players": game.max_players,
-                "min_players": game.min_players
+                "min_players": game.min_players,
+                "host_id": game.host_id
             }
             for game in games
         ]
-        manager.broadcast({"titulo": "partida_creada", "datos": game_list})
+        await manager.broadcast({"titulo": "partida_creada", "datos": game_list})
         return game_list
     
     except Exception as e:
