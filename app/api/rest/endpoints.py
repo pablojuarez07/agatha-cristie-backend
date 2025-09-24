@@ -24,9 +24,9 @@ def get_db():
 db_dependency = Annotated[Session, Depends(get_db)]
 
 @router.get("/partidas", response_model=List[GameBase])
-async def get_partidas():
+async def get_partidas(db: Session = Depends(get_db)):
     """Devuelve los datos de todas las partidas"""
-    return []
+    return get_all_games_logic(db)
 
 @router.get("/partida/{game_id}/lobby", response_model=dict)
 async def get_lobby(game_id: int):

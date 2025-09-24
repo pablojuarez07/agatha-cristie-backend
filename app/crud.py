@@ -4,9 +4,30 @@ from fastapi import HTTPException, status
 from app.models import Game, Player, Card, Secret
 from app.api.websocket.endpoints import manager
 
-def get_all_games_logic() -> List[Dict]:
+def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
-    return True
+    try:
+        games = db.query(Game).all()
+        game_list = [
+            {
+                "game_id": game.game_id,
+                "cant_players": db.query(Player).filter(Player.game_id == game.game_id).count(),
+                "state": game.state,
+                "max_players": game.max_players,
+                "min_players": game.min_players
+            }
+            for game in games
+        ]
+        manager.broadcast({"titulo": "partida_creada", "datos": game_list})
+        return game_list
+    
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al obtener las partidas: {str(e)}"
+        )
+    finally:
+        db.close()
 
 def get_lobby_logic(game_id: int) -> Dict:
     """Obtener información del lobby"""

@@ -29,6 +29,8 @@ class PlayerBase(BaseModel):
     avatar: str
 
 class GameBase(BaseModel):
+    game_id: int
+    cant_players: int
     state: GameStateBase
     max_players: int
     min_players: int
