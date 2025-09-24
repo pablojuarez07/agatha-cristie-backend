@@ -24,7 +24,6 @@ class SecretBase(BaseModel):
     description: str
 
 class PlayerBase(BaseModel):
-    player_id: int
     partida_id: int
     name: str
     birthday: Optional[date] = None
@@ -36,7 +35,7 @@ class GameBase(BaseModel):
     state: GameStateBase
     max_players: int
     min_players: int
-    host_id: int
+    host_id: Optional[int] = None
 
 class StolenDTO(BaseModel):
     game_id: int
