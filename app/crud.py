@@ -1,14 +1,54 @@
 from typing import List, Dict
 from fastapi import HTTPException, status
 from app.models import Game, Player, Card, Secret
+from fastapi import HTTPException, status
 
 def get_all_games_logic() -> List[Dict]:
     """Obtener todas las partidas"""
     return True
 
-def get_lobby_logic(game_id: int) -> Dict:
-    """Obtener información del lobby"""
-    return True
+def get_lobby_logic(game_id: int, db) -> Dict:
+    """Obtener información del lobby de una partida"""
+    try:
+        # Obtener la partida
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        
+        if not game:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Partida no encontrada"
+            )
+        
+        # Obtener todos los jugadores de la partida
+        players = db.query(Player).filter(Player.game_id == game_id).all()
+        
+        # Construir la información de los jugadores
+        players_info = []
+        for player in players:
+            players_info.append({
+                "player_id": player.player_id,
+                "name": player.name,
+                "avatar": player.avatar,
+                "is_host": player.player_id == game.host_id
+            })
+        
+        return {
+            "game_id": game.game_id,
+            "state": game.state,
+            "max_players": game.max_players,
+            "min_players": game.min_players,
+            "current_players": len(players),
+            "host_id": game.host_id,
+            "players": players_info
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al obtener información del lobby: {str(e)}"
+        )
 
 def get_game_started_logic(game_id: int) -> Dict:
     """Obtener información de partida iniciada"""

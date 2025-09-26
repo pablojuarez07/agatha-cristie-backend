@@ -60,3 +60,19 @@ class PlayerHandResponse(BaseModel):
     hand: List[CardBase]  # Cartas actuales en la mano del jugador
     discarded_cards: List[CardBase] # Cartas que fueron descartadas
 # Schemas para requests/responses
+
+
+class LobbyPlayerInfo(BaseModel):
+    player_id: int
+    name: str
+    avatar: str
+    is_host: bool = False
+
+class LobbyResponse(BaseModel):
+    game_id: int
+    state: str
+    max_players: int
+    min_players: int
+    current_players: int
+    host_id: Optional[int] = None
+    players: List[LobbyPlayerInfo]

@@ -31,11 +31,18 @@ async def obtener_mano_jugador(player_id: int, game_id: int, db: db_dependency):
     """Obtener las cartas en la mano de un jugador"""
     return {"ok": True}
 
-@router.get("/partida/{game_id}/lobby", response_model=dict, status_code=status.HTTP_200_OK)
-async def get_lobby(game_id: int):
-    """Devuelve la información del lobby"""
-    return {"ok": True}
-
+@router.get("/partida/{game_id}/lobby", response_model=LobbyResponse, status_code=status.HTTP_200_OK)
+async def get_lobby(game_id: int, db: db_dependency):
+    """Devuelve la información del lobby de una partida"""
+    try:
+        return get_lobby_logic(game_id, db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}")
+    
 @router.get("/partida/{game_id}/iniciada", response_model=dict, status_code=status.HTTP_200_OK)
 async def get_partida_iniciada(game_id: int):
     """Devuelve la información de la partida iniciada"""
