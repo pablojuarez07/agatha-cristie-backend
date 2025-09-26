@@ -24,14 +24,19 @@ class SecretBase(BaseModel):
     description: str
 
 class PlayerBase(BaseModel):
+    player_id: int = None
+    game_id: int = None
     name: str
     birthday: Optional[date] = None
     avatar: str
 
 class GameBase(BaseModel):
-    state: GameStateBase
+    game_id: int = None
+    cant_players: int = None
+    state: GameStateBase = None
     max_players: int
     min_players: int
+    host_id: int = None
     
 class CrearPartidaRequest(BaseModel):
     game: GameBase
