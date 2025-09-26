@@ -19,34 +19,29 @@ class GameService:
                          jugador_id: int,
                          amount: int) -> Optional[Card]:
 
-        # hacemos la transación atomica de cartas
+
         subq = (
-            select(Card.card_id)
-            .where(Card.partida_id == partida_id,
-                   Card.player_id.is_(None), 
-                   Card.discarded.is_not(True))
-            .order_by(func.random())
-            .limit(amount)
-            .subquery()
-        )
-        
-        self._db.execute (
-            update(Card)
-            .where(Card.card_id.in_(select(subq.c.card_id)))
-            .values(player_id=jugador_id)
+                select(Card.card_id)
+                .where(Card.game_id == partida_id,
+                       Card.player_id.is_(None),
+                       Card.discarded.is_not(True))
+                .order_by(func.random())
+                .limit(amount)
+                .subquery()
         )
 
-        stolen_cards = (
-            self._db.execute(
-            select(Card).where(Card.card_id.in_(select(subq.c.card_id)))
-            )
-            .scalars()
-            .all()
-        )
+        stolen_cards = self._db.execute(
+                       select(Card)
+                       .where(Card.card_id.in_(select(subq.c.card_id)))
+        ).scalars().all()
 
-        self._db.commit() 
+        for card in stolen_cards:
+            card.player_id = jugador_id
+
+        self._db.commit()
 
         return stolen_cards
+
 
 
     def remaining_cards(self, partida_id: int) -> int:
@@ -55,7 +50,7 @@ class GameService:
         remaining_count = (
             self._db.execute(
                 select(func.count()).select_from(Card).where(
-                    Card.partida_id == partida_id,
+                    Card.game_id == partida_id,
                     Card.player_id.is_(None),
                     Card.discarded.is_(False),
                 )
