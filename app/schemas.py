@@ -10,30 +10,53 @@ class GameStateBase(str, Enum):
 
 class CardBase(BaseModel):
     card_id: int
+    game_id: int
+    player_id: Optional[int] = None
     card_type: str
     description: str
+    discarded: bool = False
 
 class SecretBase(BaseModel):
     secret_id: int
+    game_id: int
+    player_id: int
     secret_type: str
     description: str
 
 class PlayerBase(BaseModel):
-    player_id: int
+    player_id: int = None
+    game_id: int = None
     name: str
     birthday: Optional[date] = None
-    #cards: List[CardBase] = []
     avatar: str
-    #murderer: bool = False
+    murderer: bool = False
 
 class GameBase(BaseModel):
-    game_id: int
-    state: GameStateBase
+    game_id: int = None
+    cant_players: int = None
+    state: GameStateBase = None
     max_players: int
     min_players: int
-    #players: List[PlayerBase] = []
-    host_id: int
-    #deck_regular: List[CardBase] = []
-    #deck_discard: List[CardBase] = []
+    host_id: int = None
+    
+class CrearPartidaRequest(BaseModel):
+    game: GameBase
+    player: PlayerBase
 
+class StolenDTO(BaseModel):
+    game_id: int
+    player_id: int
+    stolen_cards: List[CardBase]
+    remaining: int
+
+class DiscardRequest(BaseModel):
+    player_id: int
+    game_id: int
+    card_ids: List[int]  # Lista de IDs de cartas a descartar
+
+class PlayerHandResponse(BaseModel):
+    player_id: int
+    game_id: int
+    hand: List[CardBase]  # Cartas actuales en la mano del jugador
+    discarded_cards: List[CardBase] # Cartas que fueron descartadas
 # Schemas para requests/responses
