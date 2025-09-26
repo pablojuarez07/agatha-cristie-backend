@@ -99,6 +99,29 @@ def get_all_games():
 def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
     """Obtener las cartas en la mano de un jugador"""
     try:
+        # Verificar si la partida existe
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Partida no encontrada"
+            )
+        
+        # Verificar si el jugador existe
+        player = db.query(Player).filter(Player.player_id == player_id).first()
+        if not player:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Jugador no encontrado"
+            )
+        
+        # Verificar si el jugador pertenece a la partida
+        if player.game_id != game_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="El jugador no pertenece a esta partida"
+            )
+        
         # Obtener todas las cartas del jugador que no están descartadas
         player_cards = db.query(Card).filter(
             Card.player_id == player_id,
@@ -121,20 +144,26 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
                     "game_id": card.game_id,
                     "player_id": card.player_id,
                     "card_type": card.card_type,
-                    "description": card.description
+                    "description": card.description,
+                    "discarded": card.discarded  #  Faltaba este campo
                 } for card in player_cards
             ],
             "discarded_cards": [
                 {
+                    "card_id": card.card_id,  #  Faltaba card_id aquí
                     "game_id": card.game_id,
                     "player_id": card.player_id,
-                    "card_id": card.card_id,
                     "card_type": card.card_type,
-                    "description": card.description
+                    "description": card.description,
+                    "discarded": card.discarded  #  Faltaba este campo
                 } for card in discarded_cards
             ]
         }
+    except HTTPException:
+        # Re-lanzar HTTPExceptions sin modificarlas
+        raise
     except Exception as e:
+        # Solo capturar excepciones genéricas, no HTTPExceptions
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al obtener la mano del jugador: {str(e)}"
