@@ -27,10 +27,10 @@ async def get_partidas(db: Session = Depends(get_db)):
     """Devuelve los datos de todas las partidas"""
     return get_all_games_logic(db)
 
-@router.get("jugador/{player_id}/partida/{game_id}/mano", response_model=PlayerHandResponse, status_code=status.HTTP_200_OK)
-async def obtener_mano_jugador(player_id: int, game_id: int, db: db_dependency):
-    """Obtener las cartas en la mano de un jugador"""
-    return {"ok": True}
+# @router.get("jugador/{player_id}/partida/{game_id}/mano", response_model=PlayerHandResponse, status_code=status.HTTP_200_OK)
+# async def obtener_mano_jugador(player_id: int, game_id: int, db: db_dependency):
+#    """Obtener las cartas en la mano de un jugador"""
+#    return {"ok": True}
 
 @router.get("/partida/{game_id}/lobby", response_model=dict, status_code=status.HTTP_200_OK)
 async def get_lobby(game_id: int):
@@ -95,10 +95,6 @@ async def robar(game_id: int, player_id: int, db=Depends(get_db)) -> StolenDTO:
         remaining=remaining
     )
     
-@router.get("/jugador/mano/{player_id}/{game_id}", response_model=PlayerHandResponse)
-async def obtener_mano_jugador(player_id: int, game_id: int, db: db_dependency):
-    """Obtener las cartas en la mano de un jugador"""
-    return get_player_hand_logic(player_id, game_id, db)
 
 @router.post("/crear_carta_prueba", status_code=status.HTTP_201_CREATED)
 async def crear_carta_prueba(db: db_dependency):
