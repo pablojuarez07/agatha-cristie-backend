@@ -109,22 +109,7 @@ async def robar(game_id: str, player_id: str, db=Depends(get_db)) -> dict:
     await manager.broadcast(payload_json, game_id)
      
     return payload.model_dump()
-    
-    amount = 6 - player_service.player_hand_count(game_id, player_id)
-     
-    stolen_cards = game_service.give_normal_card(game_id, player_id, amount)
-    remaining = game_service.remaining_cards(game_id)
 
-    stolen_cards_dto = [CardBase.from_orm(c) for c in stolen_cards]
-
-    # falta implementar paso del DTO por websocket
-    return StolenDTO( 
-        game_id=game_id,
-        player_id=player_id,
-        stolen_cards=stolen_cards,
-        remaining=remaining
-    )
-    
 
 @router.post("/crear_carta_prueba", status_code=status.HTTP_201_CREATED)
 async def crear_carta_prueba(db: db_dependency):
