@@ -17,14 +17,14 @@ models.Base.metadata.create_all(bind=engine)
 db_dependency = Annotated[Session, Depends(get_db)]
 
 @router.get("/partidas", response_model=List[GameBase], status_code=status.HTTP_200_OK)
-async def get_partidas():
+async def get_partidas(db: Session = Depends(get_db)):
     """Devuelve los datos de todas las partidas"""
-    return []
+    return get_all_games_logic(db)
 
-@router.get("jugador/{player_id}/partida/{game_id}/mano", response_model=PlayerHandResponse, status_code=status.HTTP_200_OK)
-async def obtener_mano_jugador(player_id: int, game_id: int, db: db_dependency):
-    """Obtener las cartas en la mano de un jugador"""
-    return {"ok": True}
+# @router.get("jugador/{player_id}/partida/{game_id}/mano", response_model=PlayerHandResponse, status_code=status.HTTP_200_OK)
+# async def obtener_mano_jugador(player_id: int, game_id: int, db: db_dependency):
+#    """Obtener las cartas en la mano de un jugador"""
+#    return {"ok": True}
 
 @router.get("/partida/{game_id}/lobby", response_model=dict, status_code=status.HTTP_200_OK)
 async def get_lobby(game_id: int):
@@ -36,12 +36,14 @@ async def get_partida_iniciada(game_id: int):
     """Devuelve la información de la partida iniciada"""
     return {"ok": True}
 
-@router.post("/crear_partida/{ws_id}", response_model=dict ,status_code=status.HTTP_201_CREATED)
+@router.post("/crear_partida/{ws_id}", status_code=status.HTTP_201_CREATED)
 async def crear_partida(request: CrearPartidaRequest, ws_id: str, db: Session = Depends(get_db)):
     """Crea una nueva partida"""
-    return {"ok": True}
+    game = request.game
+    player = request.player
+    return await create_game_logic(game, player, ws_id, db)
 
-@router.post("/unirse_partida/{game_id}/{ws_id}", response_model=dict, status_code=status.HTTP_201_CREATED)
+@router.post("/unirse_partida/{player_id}/{game_id}", response_model=dict)
 async def unirse_partida(join_data):
     """Unirse a una partida existente"""
     return {"ok": True}
@@ -58,10 +60,10 @@ async def iniciar_partida(game_id: int, player_id: int):
     """Iniciar una partida"""
     return {"ok": True}
 
-@router.put("/descartar/", response_model=dict, status_code=status.HTTP_200_OK)
-async def descartar(discard_request: DiscardRequest, db: db_dependency):
-    """Descartar cartas"""
-    return {"ok": True}
+@router.put("/descartar", response_model=dict)
+async def descartar_cartas(discard_request: DiscardRequest, db: db_dependency):
+    """Descartar cartas de la mano de un jugador"""
+    return discard_cards_logic(discard_request.model_dump(), db)
 
 @router.put("/pasar_turno", response_model=dict, status_code=status.HTTP_200_OK)
 async def pasar_turno(game_id: int, player_id: int):
@@ -107,4 +109,49 @@ async def robar(game_id: str, player_id: str, db=Depends(get_db)) -> dict:
     await manager.broadcast(payload_json, game_id)
      
     return payload.model_dump()
-    
+
+
+@router.post("/crear_carta_prueba", status_code=status.HTTP_201_CREATED)
+async def crear_carta_prueba(db: db_dependency):
+    """Crear cartas de prueba para testing"""
+    try:
+        # Crear algunas cartas de prueba para el jugador 1, partida 1
+        cartas_prueba = [
+            models.Card(
+                player_id=6, 
+                game_id=2, 
+                card_type="arma", 
+                description="Candelabro",
+                discarded=False
+            ),
+            models.Card(
+                player_id=6, 
+                game_id=2, 
+                card_type="lugar", 
+                description="Sala de billar",
+                discarded=False
+            ),
+            models.Card(
+                player_id=6, 
+                game_id=2, 
+                card_type="sospechoso", 
+                description="Srta. Escarlata",
+                discarded=False
+            )
+        ]
+        
+        for carta in cartas_prueba:
+            db.add(carta)
+        
+        db.commit()
+        return {"message": "Cartas de prueba creadas correctamente"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error: {str(e)}")
+
+"ESTE ENDPOINT SOLO ESTA PARA PROBAR LA BASE DE DATOS, LUEGO SE QUITA"""
+@router.post("/crear_jugador", status_code=status.HTTP_201_CREATED)
+async def crear_jugador(newplayer: PlayerBase, db: db_dependency):
+    db_player = models.Player(**newplayer.model_dump())
+    db.add(db_player)
+    db.commit()
