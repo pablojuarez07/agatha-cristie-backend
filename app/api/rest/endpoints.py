@@ -38,11 +38,19 @@ async def get_lobby(game_id: int, db: db_dependency):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error interno del servidor: {str(e)}")
     
-@router.get("/partida/{game_id}/iniciada", response_model=dict, status_code=status.HTTP_200_OK)
-async def get_partida_iniciada(game_id: int):
-    """Devuelve la información de la partida iniciada"""
-    return {"ok": True}
-
+@router.get("/partida/{game_id}/iniciada", response_model=GameStartedResponse, status_code=status.HTTP_200_OK)
+async def get_partida_iniciada(game_id: int, db: db_dependency):
+    """Devuelve la información detallada de una partida iniciada"""
+    try:
+        return get_game_started_logic(game_id, db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}"
+        )
+    
 @router.post("/crear_partida/{ws_id}", status_code=status.HTTP_201_CREATED)
 async def crear_partida(request: CrearPartidaRequest, ws_id: str, db: Session = Depends(get_db)):
     """Crea una nueva partida"""
@@ -118,22 +126,22 @@ async def crear_carta_prueba(db: db_dependency):
         # Crear algunas cartas de prueba para el jugador 1, partida 1
         cartas_prueba = [
             models.Card(
-                player_id=6, 
-                game_id=2, 
+                player_id=1, 
+                game_id=1, 
                 card_type="arma", 
                 description="Candelabro",
                 discarded=False
             ),
             models.Card(
-                player_id=6, 
-                game_id=2, 
+                player_id=1, 
+                game_id=1, 
                 card_type="lugar", 
                 description="Sala de billar",
                 discarded=False
             ),
             models.Card(
-                player_id=6, 
-                game_id=2, 
+                player_id=1, 
+                game_id=1, 
                 card_type="sospechoso", 
                 description="Srta. Escarlata",
                 discarded=False
