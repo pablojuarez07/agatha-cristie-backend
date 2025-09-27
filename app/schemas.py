@@ -9,6 +9,8 @@ class GameStateBase(str, Enum):
     FINISHED = "finished"
 
 class CardBase(BaseModel):
+    model_config = {"from_attributes": True}
+    
     card_id: int
     game_id: int
     player_id: Optional[int] = None
@@ -44,8 +46,9 @@ class CrearPartidaRequest(BaseModel):
     player: PlayerBase
 
 class StolenDTO(BaseModel):
-    game_id: int
-    player_id: int
+    message: str
+    game_id: str
+    player_id: str
     stolen_cards: List[CardBase]
     remaining: int
 

@@ -1,19 +1,12 @@
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from app.tests.test_database import TestingSessionLocal, db_session
 from app.models import Base, Card
 from app.game.services import GameService
 from app.player.services import PlayerService
 
 
-# --- Configuración de DB para testing ---
-TEST_DATABASE_URL = "sqlite:///:memory:"
-engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-
 # --- Datos de prueba ---
-def create_test_cards(game_id: int, player_id: int | None = None):
+def create_test_cards(game_id: int | None = 1, player_id: int | None = None):
     """Crea cartas de prueba para una partida (game)."""
     return [
         Card(
@@ -46,22 +39,9 @@ def create_test_cards(game_id: int, player_id: int | None = None):
         ),
     ]
 
-# --- Fixture para DB ---
-@pytest.fixture
-def db_session():
-    Base.metadata.create_all(bind=engine)
-    session = TestingSessionLocal()
-
-    session.add_all(create_test_cards(game_id=1))
-    session.commit()
-
-    yield session
-
-    session.close()
-    Base.metadata.drop_all(bind=engine)
-
 
 # --- Tests ---
+@pytest.mark.parametrize("db_session", [create_test_cards], indirect=True)
 def test_remaining_cards(db_session):
     service = GameService(db_session)
 
@@ -70,6 +50,7 @@ def test_remaining_cards(db_session):
     assert remaining == 3
 
 
+@pytest.mark.parametrize("db_session", [create_test_cards], indirect=True)
 def test_give_normal_card(db_session):
     service = GameService(db_session)
 
@@ -83,6 +64,7 @@ def test_give_normal_card(db_session):
     assert remaining == 2
 
 
+@pytest.mark.parametrize("db_session", [create_test_cards], indirect=True)
 def test_give_multiple_cards(db_session):
     service = GameService(db_session)
 
@@ -95,6 +77,8 @@ def test_give_multiple_cards(db_session):
     remaining = service.remaining_cards(partida_id=1)
     assert remaining == 0
 
+
+@pytest.mark.parametrize("db_session", [create_test_cards], indirect=True)
 def test_player_hand_count(db_session):
     
     service_player = PlayerService(db_session)
