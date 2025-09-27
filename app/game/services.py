@@ -36,6 +36,8 @@ class GameService:
         ).scalars().all()
 
         for card in stolen_cards:
+            if card.description == "Murderer Escapes":
+                continue
             card.player_id = jugador_id
 
         self._db.commit()

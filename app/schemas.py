@@ -32,6 +32,7 @@ class PlayerBase(BaseModel):
     birthday: Optional[date] = None
     avatar: str
     murderer: bool = False
+    accomplice: bool = False
 
 class GameBase(BaseModel):
     game_id: int = None
@@ -40,6 +41,7 @@ class GameBase(BaseModel):
     max_players: int
     min_players: int
     host_id: int = None
+    turn_player_id: int = None
     
 class CrearPartidaRequest(BaseModel):
     game: GameBase

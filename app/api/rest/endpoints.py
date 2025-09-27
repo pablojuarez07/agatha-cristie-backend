@@ -56,9 +56,9 @@ async def unirse_partida(game_id: int, request: PlayerBase, ws_id: str, db: Sess
     return await join_game_logic(game_id, request, ws_id, db)
 
 @router.put("/iniciar_partida/{game_id}", response_model=dict, status_code=status.HTTP_200_OK)
-async def iniciar_partida(game_id: int, player_id: int):
+async def iniciar_partida(game_id: int, db: Session = Depends(get_db)):
     """Iniciar una partida"""
-    return {"ok": True}
+    return await init_game_logic(game_id, db)
 
 @router.put("/descartar", response_model=dict)
 async def descartar_cartas(discard_request: DiscardRequest, db: db_dependency):
