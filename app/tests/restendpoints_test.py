@@ -1,6 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
-from app.main import app             
+from main import app             
 from app.api.websocket.endpoints import manager 
 from app.models import Base, Card
 import json  

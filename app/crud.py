@@ -3,6 +3,9 @@ from urllib import request
 from fastapi import HTTPException, status
 from app.models import Game, Player, Card, Secret
 from app.api.websocket.endpoints import manager
+from app.game.services import GameService
+
+HAND_SIZE = 6
 
 def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
@@ -195,4 +198,31 @@ def discard_cards_logic(discard_data: Dict, db) -> Dict:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al descartar cartas: {str(e)}"
+        )
+        
+
+def deal_cards_logic(game_id: int, db) -> None:
+    """Repartir las 6 cartas iniciales a todos los jugadores al iniciar la partida"""
+    try:
+        
+        game_service = GameService(db)
+        
+        # obtiene todos los jugadores de la db
+        players = db.query(Player).filter(Player.game_id == game_id).all()
+        
+        # Repartir 6 cartas a cada jugador
+        for player in players:
+            game_service.give_normal_card(game_id, player.player_id, HAND_SIZE)
+        
+        # Commit de los cambios
+        db.commit()
+        
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al repartir cartas: {str(e)}"
         )
