@@ -1,6 +1,7 @@
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from collections import defaultdict
 import uuid
+import json
 
 websocket_router = APIRouter()
 
@@ -27,12 +28,14 @@ class ConnectionManager:
         except Exception:
             pass
 
-    async def broadcast(self, message: str, game_id: str | None = None):
+    async def broadcast(self, message: dict | str, game_id: str | None = None):
         """
         Enviar mensaje:
         - Si game_id = None → a todos (ej. lobby)
         - Si game_id = X → solo a los que están en esa partida
         """
+        if isinstance(message, dict):
+            message = json.dumps(message)
         for g, w, ws in self.connections:
             if game_id is None or g == game_id:
                 await ws.send_text(message)
