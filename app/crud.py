@@ -2,6 +2,7 @@ from typing import List, Dict
 from fastapi import HTTPException, status
 from app.models import Game, Player, Card, Secret
 from fastapi import HTTPException, status
+from app.api.websocket.endpoints import manager
 
 def get_all_games_logic() -> List[Dict]:
     """Obtener todas las partidas"""
@@ -59,9 +60,58 @@ def create_game_logic(game_data) -> Dict:
     # Guardar jugador si no existe
     return True
 
-def join_game_logic(join_data) -> Dict:
+async def join_game_logic(game_id, player, ws_id, db) -> Dict:
     """Unirse a una partida existente"""
-    return True
+    try:
+        
+        db_player = Player(
+            game_id=game_id,
+            name=player.name,
+            birthday=player.birthday,
+            avatar=player.avatar,
+            murderer=False
+        )
+        db.add(db_player)
+        db.flush()
+        db.commit()
+
+        manager.set_game(ws_id, game_id)
+        await manager.broadcast({
+            "titulo": "jugador_entro_lobby",
+            "datos": {
+                "game_id": game_id,
+                "player_count": db.query(Player).filter(Player.game_id == game_id).count(),
+                "player_id": db_player.player_id,
+                "player_name": db_player.name,
+                "player_avatar": db_player.avatar,
+                "player_birthday": db_player.birthday 
+                
+            }
+        }, game_id)
+        
+        await manager.broadcast({
+            "titulo": "jugador_entro_lista",
+            "datos": {
+                "game_id": game_id,
+                "player_count": db.query(Player).filter(Player.game_id == game_id).count()
+            }
+        })
+        
+        return {
+            "game_id": game_id,
+            "player_id": db_player.player_id,
+            "player_name": db_player.name,
+            "birthday": db_player.birthday,
+            "avatar": db_player.avatar
+        }
+        
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al crear la partida: {str(e)}"
+        )
+
 
 # Funciones auxiliares
 def get_all_players():

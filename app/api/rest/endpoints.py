@@ -54,9 +54,9 @@ async def crear_partida(request: CrearPartidaRequest, ws_id: str, db: Session = 
     return {"ok": True}
 
 @router.post("/unirse_partida/{game_id}/{ws_id}", response_model=dict, status_code=status.HTTP_201_CREATED)
-async def unirse_partida(join_data):
+async def unirse_partida(game_id: int, request: PlayerBase, ws_id: str, db: Session = Depends(get_db)):
     """Unirse a una partida existente"""
-    return {"ok": True}
+    return await join_game_logic(game_id, request, ws_id, db)
 
 "ESTE ENDPOINT SOLO ESTA PARA PROBAR LA BASE DE DATOS, LUEGO SE QUITA"
 @router.post("/test_database_connection", status_code=status.HTTP_201_CREATED)
