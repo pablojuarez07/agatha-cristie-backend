@@ -45,46 +45,7 @@ def get_game_started_logic(game_id: int, db) -> Dict:
 
 def get_lobby_logic(game_id: int, db) -> Dict:
     """Obtener información del lobby de una partida"""
-    try:
-        # Obtener la partida
-        game = db.query(Game).filter(Game.game_id == game_id).first()
-        
-        if not game:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Partida no encontrada"
-            )
-        
-        # Obtener todos los jugadores de la partida
-        players = db.query(Player).filter(Player.game_id == game_id).all()
-        
-        # Construir la información de los jugadores
-        players_info = []
-        for player in players:
-            players_info.append({
-                "player_id": player.player_id,
-                "name": player.name,
-                "avatar": player.avatar,
-                "is_host": player.player_id == game.host_id
-            })
-        
-        return {
-            "game_id": game.game_id,
-            "state": game.state,
-            "max_players": game.max_players,
-            "min_players": game.min_players,
-            "current_players": len(players),
-            "host_id": game.host_id,
-            "players": players_info
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al obtener información del lobby: {str(e)}"
-        )
+    return True
 
 async def create_game_logic(game, player, ws_id, db) -> Dict:
     """Crear una nueva partida"""
@@ -145,62 +106,7 @@ async def create_game_logic(game, player, ws_id, db) -> Dict:
 
 async def join_game_logic(game_id, player, ws_id, db) -> Dict:
     """Unirse a una partida existente"""
-    try:
-        
-        db_player = Player(
-            game_id=game_id,
-            name=player.name,
-            birthday=player.birthday,
-            avatar=player.avatar,
-            murderer=False,
-            accomplice=False
-        )
-        db.add(db_player)
-        db.flush()
-        db.commit()
-
-        manager.set_game(ws_id, str(game_id))
-        state_value = db.query(Game.state).filter(Game.game_id == game_id).scalar()
-        player_count = db.query(Player).filter(Player.game_id == game_id).count()
-        player_birthday = db_player.birthday.isoformat() if db_player.birthday else None
-
-        # Broadcast solo a los WS de esa partida (game_id debe ser str)
-        await manager.broadcast({
-            "titulo": "jugador_entro_lobby",
-            "datos": {
-                "game_id": game_id,
-                "state": state_value,
-                "player_count": player_count,
-                "player_id": db_player.player_id,
-                "player_name": db_player.name,
-                "player_avatar": db_player.avatar,
-                "player_birthday": player_birthday,
-            }
-        }, str(game_id))
-
-        # Broadcast global (lista de partidas)
-        await manager.broadcast({
-            "titulo": "jugador_entro_lista",
-            "datos": {
-                "game_id": game_id,
-                "player_count": player_count
-            }
-        })
-        
-        return {
-            "game_id": game_id,
-            "player_id": db_player.player_id,
-            "player_name": db_player.name,
-            "birthday": db_player.birthday,
-            "avatar": db_player.avatar
-        }
-        
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al unirse a la partida: {str(e)}"
-        )
+    return True
         
 
 async def init_game_logic(game_id: int, db) -> Dict:
@@ -374,6 +280,7 @@ def discard_cards_logic(discard_data: Dict, db) -> Dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al descartar cartas: {str(e)}"
         )
+        
         
 def create_secrets_for_game(game_id: int, db) -> None:
     
