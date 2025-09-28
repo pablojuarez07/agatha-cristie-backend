@@ -1,12 +1,12 @@
 import pytest
+from datetime import date
 from app.tests.test_database import TestingSessionLocal, db_session
-from app.models import Base, Card, Player, Secret
+from app.models import Base, Player, Secret, Card
 from app.game.services import GameService
 from app.player.services import PlayerService
-from datetime import date
 
 
-# --- Datos de prueba ---
+# --- Datos de prueba originales ---
 def create_test_cards(game_id: int | None = 1, player_id: int | None = None):
     """Crea cartas de prueba para una partida (game)."""
     return [
@@ -41,7 +41,30 @@ def create_test_cards(game_id: int | None = 1, player_id: int | None = None):
     ]
 
 
-# --- Tests ---
+# --- Datos de prueba para secrets ---
+def create_test_secrets_for_game(game_id: int | None = 1):
+    """Crea secrets de prueba para una partida (game) - 16 secretos como en el juego real."""
+    return [
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Asesino"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Complice"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #1"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #2"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #3"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #4"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #5"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #7"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #8"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #9"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #10"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #11"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #12"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #13"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #14"),
+    ]
+
+
+# --- Tests originales ---
 @pytest.mark.parametrize("db_session", [create_test_cards], indirect=True)
 def test_remaining_cards(db_session):
     service = GameService(db_session)
@@ -94,29 +117,7 @@ def test_player_hand_count(db_session):
 
     player_hand = service_player.player_hand_count(partida_id=1, jugador_id=99)
 
-    assert player_hand == 3 
-
-# --- Datos de prueba para secrets ---
-def create_test_secrets_for_game(game_id: int | None = 1):
-    """Crea secrets de prueba para una partida (game) - 16 secretos como en el juego real."""
-    return [
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Asesino"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Complice"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #1"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #2"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #3"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #4"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #5"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #6"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #7"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #8"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #9"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #10"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #11"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #12"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #13"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #14"),
-    ]
+    assert player_hand == 3
 
 
 # --- Tests para give_secrets ---
@@ -152,6 +153,38 @@ def test_give_secrets_to_murderer(db_session):
     otros_secretos = [s for s in assigned_secrets if s.description != "Asesino"]
     assert len(otros_secretos) == 2
 
+
+@pytest.mark.parametrize("db_session", [create_test_secrets_for_game], indirect=True)
+def test_give_secrets_to_accomplice(db_session):
+    """Cómplice recibe 1 secreto de Complice + 2 secretos normales = 3 secretos total"""
+    # Crear jugador cómplice
+    player = Player(
+        game_id=1,
+        name="Cómplice",
+        birthday=date(2000, 1, 1),
+        avatar="avatar.png",
+        murderer=False,
+        accomplice=True,
+    )
+    db_session.add(player)
+    db_session.commit()
+
+    service = GameService(db_session)
+
+    # Asignar secretos al cómplice
+    assigned_secrets = service.give_secrets(partida_id=1, jugador_id=player.player_id, amount=3)
+
+    # Verificar que se asignaron exactamente 3 secretos
+    assert len(assigned_secrets) == 3
+    
+    # Verificar que el cómplice recibió el secreto de "Complice"
+    complice_secret = next((s for s in assigned_secrets if s.description == "Complice"), None)
+    assert complice_secret is not None
+    assert complice_secret.player_id == player.player_id
+    
+    # Verificar que recibió 2 secretos adicionales
+    otros_secretos = [s for s in assigned_secrets if s.description != "Complice"]
+    assert len(otros_secretos) == 2
 
 
 @pytest.mark.parametrize("db_session", [create_test_secrets_for_game], indirect=True)
@@ -221,7 +254,7 @@ def test_give_secrets_sequential_assignment(db_session):
     """Asignación secuencial a múltiples jugadores - todos reciben 3 secretos"""
     # Crear jugadores
     players = [
-        Player(game_id=1, name=f"Jugador {i}", birthday=date(2000, 1, 1), avatar=f"a{i}.png", 
+        Player(game_id=1, name=f"Jugador {i}", birthday=date(2000, 1, 1), avatar=f"a{i}.png",
                murderer=(i == 0), accomplice=(i == 1))
         for i in range(4)
     ]
