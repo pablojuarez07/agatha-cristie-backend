@@ -24,7 +24,8 @@ class GameService:
                 select(Card.card_id)
                 .where(Card.game_id == partida_id,
                        Card.player_id.is_(None),
-                       Card.discarded.is_not(True))
+                       Card.discarded.is_not(True),
+                       Card.description != "Murderer Escapes")
                 .order_by(func.random())
                 .limit(amount)
                 .subquery()
@@ -36,15 +37,11 @@ class GameService:
         ).scalars().all()
 
         for card in stolen_cards:
-            if card.description == "Murderer Escapes":
-                continue
             card.player_id = jugador_id
 
         self._db.commit()
 
         return stolen_cards
-
-
 
     def remaining_cards(self, partida_id: int) -> int:
         """Devuelve cuántas cartas quedan en el mazo sin repartir y no descartadas."""
