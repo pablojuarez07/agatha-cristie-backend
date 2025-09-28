@@ -105,7 +105,7 @@ async def robar(game_id: str, player_id: str, db=Depends(get_db)) -> dict:
 
     stolen_cards_list = [CardBase.from_orm(c) for c in stolen_cards]
 
-    payload = StolenDTO(message = "Robar Cartas",
+    payload = StolenDTO(message = "robar_cartas",
                         game_id = game_id,
                         player_id = player_id,
                         stolen_cards = stolen_cards_list,
