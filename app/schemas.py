@@ -32,6 +32,7 @@ class PlayerBase(BaseModel):
     birthday: Optional[date] = None
     avatar: str
     murderer: bool = False
+    accomplice: bool = False
 
 class GameBase(BaseModel):
     game_id: int = None
@@ -40,6 +41,7 @@ class GameBase(BaseModel):
     max_players: int
     min_players: int
     host_id: int = None
+    turn_player_id: int = None
     
 class CrearPartidaRequest(BaseModel):
     game: GameBase
@@ -63,6 +65,50 @@ class PlayerHandResponse(BaseModel):
     hand: List[CardBase]  # Cartas actuales en la mano del jugador
     discarded_cards: List[CardBase] # Cartas que fueron descartadas
 # Schemas para requests/responses
+
+class LobbyPlayerInfo(BaseModel):
+    player_id: int
+    name: str
+    avatar: str
+    is_host: bool = False
+
+class LobbyResponse(BaseModel):
+    game_id: int
+    state: str
+    max_players: int
+    min_players: int
+    current_players: int
+    host_id: Optional[int] = None
+    players: List[LobbyPlayerInfo]
+
+# En lugar de crear PlayerGameInfo desde cero, podemos hacer:
+
+class PlayerGameInfo(PlayerBase):
+    """Información extendida de un jugador en partida iniciada"""
+    is_host: bool = False
+    hand_count: int = 0  # Cantidad de cartas en mano
+    hand_cards: List[CardBase] = []
+    
+    # Podemos agregar propiedades computadas si quieres mantener la consistencia de nombres
+    @property
+    def is_murderer(self) -> bool:
+        return self.murderer
+    
+    @property
+    def is_accomplice(self) -> bool:
+        return self.accomplice
+
+class GameStartedResponse(BaseModel):
+    """Respuesta para partida iniciada"""
+    game_id: int
+    state: str
+    current_turn_player_id: int
+    host_id: Optional[int] = None
+    murderer_player_id: Optional[int] = None
+    accomplice_player_id: Optional[int] = None
+    total_players: int
+    players: List[PlayerGameInfo]
+    remaining_cards: int = 0
 
 class PlayerGameInfo(PlayerBase):
     """Información extendida de un jugador en partida iniciada"""

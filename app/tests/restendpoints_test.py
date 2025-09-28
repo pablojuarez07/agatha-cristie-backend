@@ -1,6 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
-from app.main import app             
+from main import app             
 from app.api.websocket.endpoints import manager 
 from app.models import Base, Card
 import json  
@@ -140,7 +140,7 @@ def test_full_draw(db_session):
 
             data = resp.json()
 
-            assert data["message"] == "Robar Cartas"
+            assert data["message"] == "robar_cartas"
             assert data["game_id"] == partida_id
             assert data["player_id"] == jugador_id
             assert len(data["stolen_cards"]) == 6
@@ -149,7 +149,7 @@ def test_full_draw(db_session):
             data = ws.receive_text()
            
             payload = json.loads(data)
-            assert payload["message"] == "Robar Cartas"
+            assert payload["message"] == "robar_cartas"
             assert payload["game_id"] == partida_id
             assert payload["player_id"] == jugador_id
             assert len(payload["stolen_cards"]) == 6
@@ -184,7 +184,7 @@ def test_partial_draw(db_session):
             assert resp.status_code == 201
             data = resp.json()
 
-            assert data["message"] == "Robar Cartas"
+            assert data["message"] == "robar_cartas"
             assert data["game_id"] == partida_id
             assert data["player_id"] == jugador_id
             assert len(data["stolen_cards"]) == 3
@@ -194,7 +194,7 @@ def test_partial_draw(db_session):
            
             payload = json.loads(data)
 
-            assert payload["message"] == "Robar Cartas"        
+            assert payload["message"] == "robar_cartas"
             assert payload["game_id"] == partida_id
             assert payload["player_id"] == jugador_id
             assert len(payload["stolen_cards"]) == 3
