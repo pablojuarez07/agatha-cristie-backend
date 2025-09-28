@@ -120,13 +120,20 @@ class GameService:
                 amount -= 1
             else:
                 raise Exception("No se encontró el secreto de cómplice")
-        
-        # Asignar secretos restantes aleatoriamente
+
+        # Asegura que los cambios anteriores se reflejen antes del próximo SELECT
+        self._db.flush()
+
+        # Asignar secretos restantes aleatoriamente (excluyendo especiales)
         if amount > 0:
             subq = (
                 select(Secret.secret_id)
-                .where(Secret.game_id == partida_id,
-                    Secret.player_id.is_(None))
+                .where(
+                    Secret.game_id == partida_id,
+                    Secret.player_id.is_(None),
+                    ~Secret.description.ilike("%Asesino%"),
+                    ~Secret.description.ilike("%Complice%")
+                )
                 .order_by(func.random())
                 .limit(amount)
                 .subquery()
@@ -140,6 +147,28 @@ class GameService:
             for secreto in secretos_aleatorios:
                 secreto.player_id = jugador_id
                 assigned_secrets.append(secreto)
+
+        # Fallback: si por cualquier razón faltan secretos para llegar a 3, intenta completar
+        needed = 3 - len(assigned_secrets)
+        if needed > 0:
+            extra_subq = (
+                select(Secret.secret_id)
+                .where(
+                    Secret.game_id == partida_id,
+                    Secret.player_id.is_(None),
+                    ~Secret.description.ilike("%Asesino%"),
+                    ~Secret.description.ilike("%Complice%")
+                )
+                .order_by(func.random())
+                .limit(needed)
+                .subquery()
+            )
+            extras = self._db.execute(
+                select(Secret).where(Secret.secret_id.in_(select(extra_subq.c.secret_id)))
+            ).scalars().all()
+            for s in extras:
+                s.player_id = jugador_id
+                assigned_secrets.append(s)
 
         self._db.commit()
         return assigned_secrets
