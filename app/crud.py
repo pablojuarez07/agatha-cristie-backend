@@ -41,91 +41,7 @@ def get_all_games_logic(db) -> List[Dict]:
 
 def get_game_started_logic(game_id: int, db) -> Dict:
     """Obtener información detallada de una partida iniciada"""
-    try:
-        # Obtener la partida
-        game = db.query(Game).filter(Game.game_id == game_id).first()
-        
-        if not game:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Partida no encontrada"
-            )
-        
-        if game.state != "in_progress":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="La partida no está en curso"
-            )
-        
-        # Obtener todos los jugadores de la partida
-        players = db.query(Player).filter(Player.game_id == game_id).all()
-        
-        # Obtener el servicio de juego para contar cartas restantes
-        game_service = GameService(db)
-        remaining_cards = game_service.remaining_cards(game_id)
-        
-        # Obtener todas las cartas de la partida que están en mano de jugadores (no descartadas)
-        player_cards = db.query(Card).filter(
-            Card.game_id == game_id,
-            Card.player_id.isnot(None),
-            Card.discarded == False
-        ).all()
-        
-        # Agrupar cartas por jugador
-        cards_by_player = {}
-        for card in player_cards:
-            if card.player_id not in cards_by_player:
-                cards_by_player[card.player_id] = []
-            cards_by_player[card.player_id].append({
-                "card_id": card.card_id,
-                "game_id": card.game_id,  # ✅ INCLUIR game_id
-                "player_id": card.player_id,  # ✅ INCLUIR player_id
-                "card_type": card.card_type,
-                "description": card.description,
-                "discarded": card.discarded
-            })
-        
-        # Construir información detallada de cada jugador
-        players_info = []
-        for player in players:
-            player_cards_list = cards_by_player.get(player.player_id, [])
-            hand_count = len(player_cards_list)
-            
-            players_info.append({
-                "player_id": player.player_id,
-                "name": player.name,
-                "avatar": player.avatar,
-                "birthday": player.birthday,
-                "murderer": player.murderer,
-                "accomplice": player.accomplice,
-                "is_host": player.player_id == game.host_id,
-                "hand_count": hand_count,
-                "hand_cards": player_cards_list  # Cartas específicas
-            })
-        
-        # Encontrar asesino y cómplice
-        murderer = next((p for p in players if p.murderer), None)
-        accomplice = next((p for p in players if p.accomplice), None)
-        
-        return {
-            "game_id": game.game_id,
-            "state": game.state,
-            "current_turn_player_id": game.turn_player_id,
-            "host_id": game.host_id,
-            "murderer_player_id": murderer.player_id if murderer else None,
-            "accomplice_player_id": accomplice.player_id if accomplice else None,
-            "total_players": len(players),
-            "players": players_info,
-            "remaining_cards": remaining_cards
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al obtener información de la partida: {str(e)}"
-        )
+    return True
 
 def get_lobby_logic(game_id: int, db) -> Dict:
     """Obtener información del lobby de una partida"""
@@ -331,31 +247,26 @@ async def init_game_logic(game_id: int, db) -> Dict:
             accomplice_player.accomplice = True
             db.commit()
 
-        # tengo que crear todas las cartas para la partida, eso depende de la cantidad de jugadores que hay
-        # hay 25 cartas de detectives(se repiten), 22 de eventos, 18 de secretos(1 asesino y 1 complice), 4 de devious, 10 de not so fast, y 1 murderer escapes
+        # crear cartas de la partida
         create_deck_for_game(game_id, db)
-
         create_secrets_for_game(game_id, db)
 
         # repartir 6 cartas a cada jugador
         deal_cards_logic(game_id, db)
-    
-        # murderer_player.secrets = Secreto de ASESINO + otros 2 secretos random
-        # accomplice_player.secrets = Secreto de COMPLICE + otros 2 secretos random
-        # for p in db_players if not p.murderer and not p.accomplice:
-        #    3 secretos random.
         
-        
-        # mandar por ws a los jugadores su mano y su secreto (CREO QUE NO HACE FALTA)
         # mandar por ws a la lista de partidas que la partida ha comenzado
+        await manager.broadcast({
+            "titulo": "partida_empieza",
+            "datos": {
+                "game_id": game_id,
+                "state": db_game.state
+            }
+        })
         
         # mandar todo al front
         return {
             "game_id": game_id,
-            "state": db_game.state,
-            "turn_player_id": db_game.turn_player_id,
-            "murderer": murderer_player.player_id,
-            "accomplice": accomplice_player.player_id if 'accomplice_player' in locals() else None
+            "state": db_game.state
         }
     except Exception as e:
         raise HTTPException(
