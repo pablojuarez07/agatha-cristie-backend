@@ -26,16 +26,31 @@ async def get_partidas(db: Session = Depends(get_db)):
 #    """Obtener las cartas en la mano de un jugador"""
 #    return {"ok": True}
 
-@router.get("/partida/{game_id}/lobby", response_model=dict, status_code=status.HTTP_200_OK)
-async def get_lobby(game_id: int):
-    """Devuelve la información del lobby"""
-    return {"ok": True}
-
-@router.get("/partida/{game_id}/iniciada", response_model=dict, status_code=status.HTTP_200_OK)
-async def get_partida_iniciada(game_id: int):
-    """Devuelve la información de la partida iniciada"""
-    return {"ok": True}
-
+@router.get("/partida/{game_id}/lobby", response_model=LobbyResponse, status_code=status.HTTP_200_OK)
+async def get_lobby(game_id: int, db: db_dependency):
+    """Devuelve la información del lobby de una partida"""
+    try:
+        return get_lobby_logic(game_id, db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}")
+    
+@router.get("/partida/{game_id}/iniciada", response_model=GameStartedResponse, status_code=status.HTTP_200_OK)
+async def get_partida_iniciada(game_id: int, db: db_dependency):
+    """Devuelve la información detallada de una partida iniciada"""
+    try:
+        return get_game_started_logic(game_id, db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}"
+        )
+    
 @router.post("/crear_partida/{ws_id}", status_code=status.HTTP_201_CREATED)
 async def crear_partida(request: CrearPartidaRequest, ws_id: str, db: Session = Depends(get_db)):
     """Crea una nueva partida"""
@@ -43,22 +58,15 @@ async def crear_partida(request: CrearPartidaRequest, ws_id: str, db: Session = 
     player = request.player
     return await create_game_logic(game, player, ws_id, db)
 
-@router.post("/unirse_partida/{player_id}/{game_id}", response_model=dict)
-async def unirse_partida(join_data):
+@router.post("/unirse_partida/{game_id}/{ws_id}", response_model=dict, status_code=status.HTTP_201_CREATED)
+async def unirse_partida(game_id: int, request: PlayerBase, ws_id: str, db: Session = Depends(get_db)):
     """Unirse a una partida existente"""
-    return {"ok": True}
-
-"ESTE ENDPOINT SOLO ESTA PARA PROBAR LA BASE DE DATOS, LUEGO SE QUITA"
-@router.post("/test_database_connection", status_code=status.HTTP_201_CREATED)
-async def crear_jugador(newplayer: PlayerBase, db: db_dependency):
-    db_player = models.Player(**newplayer.model_dump())
-    db.add(db_player)
-    db.commit()
+    return await join_game_logic(game_id, request, ws_id, db)
 
 @router.put("/iniciar_partida/{game_id}", response_model=dict, status_code=status.HTTP_200_OK)
-async def iniciar_partida(game_id: int, player_id: int):
+async def iniciar_partida(game_id: int, db: Session = Depends(get_db)):
     """Iniciar una partida"""
-    return {"ok": True}
+    return await init_game_logic(game_id, db)
 
 @router.put("/descartar", response_model=dict)
 async def descartar_cartas(discard_request: DiscardRequest, db: db_dependency):
@@ -118,22 +126,22 @@ async def crear_carta_prueba(db: db_dependency):
         # Crear algunas cartas de prueba para el jugador 1, partida 1
         cartas_prueba = [
             models.Card(
-                player_id=6, 
-                game_id=2, 
+                player_id=1, 
+                game_id=1, 
                 card_type="arma", 
                 description="Candelabro",
                 discarded=False
             ),
             models.Card(
-                player_id=6, 
-                game_id=2, 
+                player_id=1, 
+                game_id=1, 
                 card_type="lugar", 
                 description="Sala de billar",
                 discarded=False
             ),
             models.Card(
-                player_id=6, 
-                game_id=2, 
+                player_id=1, 
+                game_id=1, 
                 card_type="sospechoso", 
                 description="Srta. Escarlata",
                 discarded=False
