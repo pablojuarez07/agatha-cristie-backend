@@ -2,12 +2,20 @@ from typing import List, Dict
 from urllib import request
 from fastapi import HTTPException, status
 from app.models import Game, Player, Card, Secret
+from fastapi import HTTPException, status
 from app.api.websocket.endpoints import manager
+from app.game.services import GameService
+from app.player.services import PlayerService
+from datetime import date
+import random
+
+HAND_SIZE = 6
+TURN_ORDER: dict[int, list[int]] = {}
 
 def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
     try:
-        games = db.query(Game).all()
+        games = db.query(Game).filter(Game.state == "waiting").all()
         game_list = [
             {
                 "game_id": game.game_id,
@@ -29,12 +37,14 @@ def get_all_games_logic(db) -> List[Dict]:
     finally:
         db.close()
 
-def get_lobby_logic(game_id: int) -> Dict:
-    """Obtener información del lobby"""
+# Agregar esta función en app/crud.py
+
+def get_game_started_logic(game_id: int, db) -> Dict:
+    """Obtener información detallada de una partida iniciada"""
     return True
 
-def get_game_started_logic(game_id: int) -> Dict:
-    """Obtener información de partida iniciada"""
+def get_lobby_logic(game_id: int, db) -> Dict:
+    """Obtener información del lobby de una partida"""
     return True
 
 async def create_game_logic(game, player, ws_id, db) -> Dict:
@@ -44,7 +54,8 @@ async def create_game_logic(game, player, ws_id, db) -> Dict:
             state="waiting",
             max_players=game.max_players,
             min_players=game.min_players,
-            host_id=None
+            host_id=None,
+            turn_player_id=None
         )
         db.add(db_game)
         db.flush()
@@ -54,14 +65,15 @@ async def create_game_logic(game, player, ws_id, db) -> Dict:
             name=player.name,
             birthday=player.birthday,
             avatar=player.avatar,
-            murderer=False
+            murderer=False,
+            accomplice=False
         )
         db.add(db_player)
         db.flush()
         db_game.host_id = db_player.player_id
         db.commit()
 
-        manager.set_game(ws_id, db_game.game_id)
+        manager.set_game(ws_id, str(db_game.game_id))
         await manager.broadcast({
             "titulo": "partida_creada",
             "datos": {
@@ -92,8 +104,13 @@ async def create_game_logic(game, player, ws_id, db) -> Dict:
             detail=f"Error al crear la partida: {str(e)}"
         )
 
-def join_game_logic(join_data) -> Dict:
+async def join_game_logic(game_id, player, ws_id, db) -> Dict:
     """Unirse a una partida existente"""
+    return True
+        
+
+async def init_game_logic(game_id: int, db) -> Dict:
+    """Iniciar una partida existente"""
     return True
 
 # Funciones auxiliares
@@ -195,4 +212,32 @@ def discard_cards_logic(discard_data: Dict, db) -> Dict:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al descartar cartas: {str(e)}"
+        )
+        
+        
+def deal_cards_logic(game_id: int, db) -> None:
+    """Repartir las 6 cartas iniciales a todos los jugadores al iniciar la partida"""
+    try:
+        
+        game_service = GameService(db)
+        
+        # obtiene todos los jugadores de la db
+        players = db.query(Player).filter(Player.game_id == game_id).all()
+        
+        # Repartir 6 cartas a cada jugador
+        for player in players:
+            game_service.give_normal_card(game_id, player.player_id, HAND_SIZE)
+            game_service.give_secrets(game_id, player.player_id, 3)
+        
+        # Commit de los cambios
+        db.commit()
+        
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al repartir cartas: {str(e)}"
         )
