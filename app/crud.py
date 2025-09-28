@@ -213,6 +213,7 @@ def deal_cards_logic(game_id: int, db) -> None:
         # Repartir 6 cartas a cada jugador
         for player in players:
             game_service.give_normal_card(game_id, player.player_id, HAND_SIZE)
+            game_service.give_secrets(game_id, player.player_id, 3)
         
         # Commit de los cambios
         db.commit()

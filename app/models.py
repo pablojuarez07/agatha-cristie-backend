@@ -11,6 +11,7 @@ class Player(Base):
     birthday = Column(Date, nullable=False)
     avatar = Column(String(50), nullable=True)
     murderer =  Column(Boolean, nullable=False)
+    accomplice = Column(Boolean, nullable=False)
     
     game = relationship("Game", back_populates="players", foreign_keys=[game_id])
     cards = relationship("Card", back_populates="player")

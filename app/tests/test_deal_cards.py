@@ -2,9 +2,10 @@
 import pytest
 from unittest.mock import Mock, patch
 from fastapi import HTTPException
-from app.crud import deal_cards_to_players_logic
+from app.crud import deal_cards_logic
 
-def test_deal_cards_to_players_logic():
+
+def test_deal_cards_logic():
     # Mock de la base de datos
     mock_db = Mock()
     
@@ -39,7 +40,7 @@ def test_deal_cards_to_players_logic():
             print(f"Jugador {i} (ID: {player.player_id}): {len(player.cards)} cartas")
         
         # Ejecutar la función
-        deal_cards_to_players_logic(1, mock_db)
+        deal_cards_logic(1, mock_db)
         
         print("=== DESPUÉS DEL REPARTO ===")
         for i, (player, cards_asignadas) in enumerate(zip(mock_players, [mock_cards_jugador1, mock_cards_jugador2, mock_cards_jugador3]), 1):
@@ -56,7 +57,7 @@ def test_deal_cards_no_players():
     mock_db.query.return_value.filter.return_value.all.return_value = []
     
     with pytest.raises(HTTPException) as exc_info:
-        deal_cards_to_players_logic(1, mock_db)
+        deal_cards_logic(1, mock_db)
     
     assert exc_info.value.status_code == 404
     assert "No hay jugadores" in exc_info.value.detail
@@ -76,7 +77,7 @@ def test_deal_cards_service_error():
         print(f"Jugador 1: {len(mock_players[0].cards)} cartas")
         
         with pytest.raises(HTTPException) as exc_info:
-            deal_cards_to_players_logic(1, mock_db)
+            deal_cards_logic(1, mock_db)
         
         print("=== TEST ERROR - DESPUÉS ===")  
         print(f"Jugador 1: {len(mock_players[0].cards)} cartas (deberían seguir en 0 por el rollback)")
