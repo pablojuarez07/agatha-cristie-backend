@@ -45,10 +45,6 @@ async def get_lobby(game_id: int):
     """Devuelve la información del lobby"""
     return {"ok": True}
 
-@router.get("/partida/{game_id}/iniciada", response_model=dict, status_code=status.HTTP_200_OK)
-async def get_partida_iniciada(game_id: int):
-    """Devuelve la información de la partida iniciada"""
-    return {"ok": True}
 
 @router.post("/crear_partida/{ws_id}", status_code=status.HTTP_201_CREATED)
 async def crear_partida(request: CrearPartidaRequest, ws_id: str, db: Session = Depends(get_db)):
