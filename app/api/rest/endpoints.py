@@ -9,6 +9,7 @@ from app.crud import *
 from app.schemas import *
 from app.game.services import *
 
+
 router = APIRouter()
 
 models.Base.metadata.create_all(bind=engine)
@@ -25,6 +26,19 @@ async def get_partidas(db: Session = Depends(get_db)):
 # async def obtener_mano_jugador(player_id: int, game_id: int, db: db_dependency):
 #    """Obtener las cartas en la mano de un jugador"""
 #    return {"ok": True}
+
+@router.get("/partida/{game_id}/iniciada", response_model=GameStartedResponse, status_code=status.HTTP_200_OK)
+async def get_partida_iniciada(game_id: int, db: db_dependency):
+    """Devuelve la información detallada de una partida iniciada"""
+    try:
+        return get_game_started_logic(game_id, db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}"
+        )
 
 @router.get("/partida/{game_id}/lobby", response_model=dict, status_code=status.HTTP_200_OK)
 async def get_lobby(game_id: int):

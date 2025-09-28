@@ -3,6 +3,7 @@ from urllib import request
 from fastapi import HTTPException, status
 from app.models import Game, Player, Card, Secret
 from app.api.websocket.endpoints import manager
+from app.game.services import GameService
 
 def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
@@ -29,13 +30,99 @@ def get_all_games_logic(db) -> List[Dict]:
     finally:
         db.close()
 
+        
+def get_game_started_logic(game_id: int, db) -> Dict:
+    """Obtener información detallada de una partida iniciada"""
+    try:
+        # Obtener la partida
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        
+        if not game:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Partida no encontrada"
+            )
+        
+        if game.state != "in_progress":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="La partida no está en curso"
+            )
+        
+        # Obtener todos los jugadores de la partida
+        players = db.query(Player).filter(Player.game_id == game_id).all()
+        
+        # Obtener el servicio de juego para contar cartas restantes
+        game_service = GameService(db)
+        remaining_cards = game_service.remaining_cards(game_id)
+        
+        # Obtener todas las cartas de la partida que están en mano de jugadores (no descartadas)
+        player_cards = db.query(Card).filter(
+            Card.game_id == game_id,
+            Card.player_id.isnot(None),
+            Card.discarded == False
+        ).all()
+        
+        # Agrupar cartas por jugador
+        cards_by_player = {}
+        for card in player_cards:
+            if card.player_id not in cards_by_player:
+                cards_by_player[card.player_id] = []
+            cards_by_player[card.player_id].append({
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "player_id": card.player_id,
+                "card_type": card.card_type,
+                "description": card.description,
+                "discarded": card.discarded
+            })
+        
+        # Construir información detallada de cada jugador
+        players_info = []
+        for player in players:
+            player_cards_list = cards_by_player.get(player.player_id, [])
+            hand_count = len(player_cards_list)
+            
+            players_info.append({
+                "player_id": player.player_id,
+                "name": player.name,
+                "avatar": player.avatar,
+                "birthday": player.birthday,
+                "murderer": player.murderer,
+                "accomplice": player.accomplice,
+                "is_host": player.player_id == game.host_id,
+                "hand_count": hand_count,
+                "hand_cards": player_cards_list  # Cartas específicas
+            })
+        
+        # Encontrar asesino y cómplice
+        murderer = next((p for p in players if p.murderer), None)
+        accomplice = next((p for p in players if p.accomplice), None)
+        
+        return {
+            "game_id": game.game_id,
+            "state": game.state,
+            "current_turn_player_id": game.turn_player_id,
+            "host_id": game.host_id,
+            "murderer_player_id": murderer.player_id if murderer else None,
+            "accomplice_player_id": accomplice.player_id if accomplice else None,
+            "total_players": len(players),
+            "players": players_info,
+            "remaining_cards": remaining_cards
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al obtener información de la partida: {str(e)}"
+        )
+
 def get_lobby_logic(game_id: int) -> Dict:
     """Obtener información del lobby"""
     return True
 
-def get_game_started_logic(game_id: int) -> Dict:
-    """Obtener información de partida iniciada"""
-    return True
 
 async def create_game_logic(game, player, ws_id, db) -> Dict:
     """Crear una nueva partida"""

@@ -63,3 +63,30 @@ class PlayerHandResponse(BaseModel):
     hand: List[CardBase]  # Cartas actuales en la mano del jugador
     discarded_cards: List[CardBase] # Cartas que fueron descartadas
 # Schemas para requests/responses
+
+class PlayerGameInfo(PlayerBase):
+    """Información extendida de un jugador en partida iniciada"""
+    is_host: bool = False
+    hand_count: int = 0 # Cantidad de cartas en mano
+    hand_cards: List[CardBase] = []
+
+    # Podemos agregar propiedades computadas si quieres mantener la consistencia de nombres
+    @property
+    def is_murderer(self) -> bool:
+        return self.murderer
+
+    @property
+    def is_accomplice(self) -> bool:
+        return self.accomplice
+
+class GameStartedResponse(BaseModel):
+    """Respuesta para partida iniciada"""
+    game_id: int
+    state: str
+    current_turn_player_id: int
+    host_id: Optional[int] = None
+    murderer_player_id: Optional[int] = None
+    accomplice_player_id: Optional[int] = None
+    total_players: int
+    players: List[PlayerGameInfo]
+    remaining_cards: int = 0
