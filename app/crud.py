@@ -45,7 +45,46 @@ def get_game_started_logic(game_id: int, db) -> Dict:
 
 def get_lobby_logic(game_id: int, db) -> Dict:
     """Obtener información del lobby de una partida"""
-    return True
+    try:
+        # Obtener la partida
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        
+        if not game:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Partida no encontrada"
+            )
+        
+        # Obtener todos los jugadores de la partida
+        players = db.query(Player).filter(Player.game_id == game_id).all()
+        
+        # Construir la información de los jugadores
+        players_info = []
+        for player in players:
+            players_info.append({
+                "player_id": player.player_id,
+                "name": player.name,
+                "avatar": player.avatar,
+                "is_host": player.player_id == game.host_id
+            })
+        
+        return {
+            "game_id": game.game_id,
+            "state": game.state,
+            "max_players": game.max_players,
+            "min_players": game.min_players,
+            "current_players": len(players),
+            "host_id": game.host_id,
+            "players": players_info
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al obtener información del lobby: {str(e)}"
+        )
 
 async def create_game_logic(game, player, ws_id, db) -> Dict:
     """Crear una nueva partida"""
@@ -106,21 +145,134 @@ async def create_game_logic(game, player, ws_id, db) -> Dict:
 
 async def join_game_logic(game_id, player, ws_id, db) -> Dict:
     """Unirse a una partida existente"""
-    return True
+    try:
+        
+        db_player = Player(
+            game_id=game_id,
+            name=player.name,
+            birthday=player.birthday,
+            avatar=player.avatar,
+            murderer=False,
+            accomplice=False
+        )
+        db.add(db_player)
+        db.flush()
+        db.commit()
+
+        manager.set_game(ws_id, str(game_id))
+        state_value = db.query(Game.state).filter(Game.game_id == game_id).scalar()
+        player_count = db.query(Player).filter(Player.game_id == game_id).count()
+        player_birthday = db_player.birthday.isoformat() if db_player.birthday else None
+
+        # Broadcast solo a los WS de esa partida (game_id debe ser str)
+        await manager.broadcast({
+            "titulo": "jugador_entro_lobby",
+            "datos": {
+                "game_id": game_id,
+                "state": state_value,
+                "player_count": player_count,
+                "player_id": db_player.player_id,
+                "player_name": db_player.name,
+                "player_avatar": db_player.avatar,
+                "player_birthday": player_birthday,
+            }
+        }, str(game_id))
+
+        # Broadcast global (lista de partidas)
+        await manager.broadcast({
+            "titulo": "jugador_entro_lista",
+            "datos": {
+                "game_id": game_id,
+                "player_count": player_count
+            }
+        })
+        
+        return {
+            "game_id": game_id,
+            "player_id": db_player.player_id,
+            "player_name": db_player.name,
+            "birthday": db_player.birthday,
+            "avatar": db_player.avatar
+        }
+        
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al unirse a la partida: {str(e)}"
+        )
         
 
 async def init_game_logic(game_id: int, db) -> Dict:
     """Iniciar una partida existente"""
-    return True
+    try:
+        db_game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not db_game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
 
-# Funciones auxiliares
-def get_all_players():
-    """Obtener todos los jugadores (simulación)"""
-    return True
+        # Ordenar jugadores por cercanía a la fecha 15 de septiembre (no importa el año)
+        db_players = db.query(Player).filter(Player.game_id == game_id).all()
+        target_month = 9
+        target_day = 15
 
-def get_all_games():
-    """Obtener todas las partidas (simulación)"""
-    return True
+        def days_to_target(birthday):
+            month = birthday.month
+            day = birthday.day
+            # Calcular diferencia en días al 15/9 en el mismo año
+            bdate = date(2000, month, day)
+            target_date = date(2000, target_month, target_day)
+            delta = (bdate - target_date).days
+            # Si es negativo, sumar 365 para ir al siguiente año
+            if delta < 0:
+                delta += 365
+            return delta
+
+        players_sorted = sorted(db_players, key=lambda p: days_to_target(p.birthday))
+        order = [p.player_id for p in players_sorted]
+
+        # Guardar el jugador con el primer turno
+        TURN_ORDER[game_id] = order # Usarlo para saber el orden de turnos y para implementar el pasar turno
+        db_game.state = "in_progress"
+        db_game.turn_player_id = order[0]
+        db.commit()
+        
+        # Definir asesino y cómplice
+        murderer_player = random.choice(db_players)
+        murderer_player.murderer = True
+        db.commit()
+        
+        if db.query(Player).filter(Player.game_id == game_id).count() >= 5:
+            non_murderers = [p for p in db_players if not p.murderer]
+            accomplice_player = random.choice(non_murderers)
+            accomplice_player.accomplice = True
+            db.commit()
+
+        # crear cartas de la partida
+        create_deck_for_game(game_id, db)
+        create_secrets_for_game(game_id, db)
+
+        # repartir 6 cartas a cada jugador
+        deal_cards_logic(game_id, db)
+        
+        # mandar por ws a la lista de partidas que la partida ha comenzado
+        await manager.broadcast({
+            "titulo": "partida_empieza",
+            "datos": {
+                "game_id": game_id,
+                "state": db_game.state
+            }
+        })
+        
+        # mandar todo al front
+        return {
+            "game_id": game_id,
+            "state": db_game.state
+        }
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al iniciar la partida: {str(e)}"
+        )
 
 def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
     """Obtener las cartas en la mano de un jugador"""
@@ -214,6 +366,142 @@ def discard_cards_logic(discard_data: Dict, db) -> Dict:
             detail=f"Error al descartar cartas: {str(e)}"
         )
         
+# Funciones auxiliares
+def create_secrets_for_game(game_id: int, db) -> None:
+    
+    secrets: list[Secret] = []
+    
+    secrets.append(Secret(
+                game_id=game_id,
+                player_id=None,
+                card_type="Secreto",
+                description=f"Asesino"
+            ))
+    
+    player_count = db.query(Player).filter(Player.game_id == game_id).count()
+    if player_count == 2:
+        for i in range(5):
+            secrets.append(Secret(
+                game_id=game_id,
+                player_id=None,
+                card_type="Secreto",
+                description=f"Secreto #{i+1}"
+            ))
+    elif player_count == 3:
+        for i in range(8):
+            secrets.append(Secret(
+                game_id=game_id,
+                player_id=None,
+                card_type="Secreto",
+                description=f"Secreto #{i+1}"
+            ))
+    elif player_count == 4:
+        for i in range(11):
+            secrets.append(Secret(
+                game_id=game_id,
+                player_id=None,
+                card_type="Secreto",
+                description=f"Secreto #{i+1}"
+            ))
+    elif player_count == 5:
+        for i in range(13):
+            secrets.append(Secret(
+                game_id=game_id,
+                player_id=None,
+                card_type="Secreto",
+                description=f"Secreto #{i+1}"
+            ))
+        secrets.append(Secret(
+                game_id=game_id,
+                player_id=None,
+                card_type="Secreto",
+                description=f"Complice"
+            ))
+    else:
+        for i in range(16):
+            secrets.append(Secret(
+                game_id=game_id,
+                player_id=None,
+                card_type="Secreto",
+                description=f"Secreto #{i+1}"
+            ))
+        secrets.append(Secret(
+                game_id=game_id,
+                player_id=None,
+                card_type="Secreto",
+                description=f"Complice"
+            ))
+        
+    db.add_all(secrets)
+    db.commit()
+        
+def create_deck_for_game(game_id: int, db) -> None:
+    """
+    Crea el mazo inicial:
+      - 25 detectives (se repiten)
+      - 22 event
+      - 4 devious
+      - 10 not_so_fast
+      - 1 murderer_escapes
+    Es idempotente: si ya hay cartas del game, no hace nada.
+    """
+    # Evitar duplicados si ya existe alguna carta del game
+    if db.query(Card).filter(Card.game_id == game_id).limit(1).first():
+        return
+
+    cards: list[Card] = []
+
+    # 25 detectives (repetidos)
+    for i in range(25):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="detective",
+            description=f"Detective #{i+1}",
+            discarded=False
+        ))
+
+    # 22 eventos
+    for i in range(22):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="event",
+            description=f"Event #{i+1}",
+            discarded=False
+        ))
+
+    # 4 devious
+    for i in range(4):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="devious",
+            description=f"Devious #{i+1}",
+            discarded=False
+        ))
+
+    # 10 not so fast
+    for i in range(10):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="not_so_fast",
+            description="Not so fast",
+            discarded=False
+        ))
+
+    # 1 murderer escapes
+    cards.append(Card(
+        game_id=game_id,
+        player_id=None,
+        card_type="murderer_escapes",
+        description="Murderer Escapes",
+        discarded=False
+    ))
+
+    db.add_all(cards)
+    db.commit()
         
 def deal_cards_logic(game_id: int, db) -> None:
     """Repartir las 6 cartas iniciales a todos los jugadores al iniciar la partida"""
