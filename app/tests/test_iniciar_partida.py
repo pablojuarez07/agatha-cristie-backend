@@ -142,19 +142,20 @@ class TestInitGameLogic:
     
     @pytest.mark.asyncio
     async def test_init_game_logic_exitosa_4_jugadores(self, mock_db, mock_players):
-        """Test unitario exitoso con 4 jugadores (sin cómplice)"""
         from app.crud import init_game_logic
-        
-        # Mock de la partida
+
         mock_game = MagicMock()
         mock_game.game_id = 1
         mock_game.state = "waiting"
         mock_game.turn_player_id = None
         mock_game.host_id = 1
-        
-        # Configurar mocks para las queries
+        # Agregar estos dos atributos para pasar las validaciones
+        mock_game.min_players = 2
+        mock_game.max_players = 6
+
         mock_db.query.return_value.filter.return_value.first.return_value = mock_game
         mock_db.query.return_value.filter.return_value.all.return_value = mock_players
+        mock_db.query.return_value.filter.return_value.count.return_value = 4
         
         # Mock específico para contar jugadores
         # count_mock = MagicMock()
@@ -221,13 +222,14 @@ class TestInitGameLogic:
         mock_game.state = "waiting"
         mock_game.turn_player_id = None
         mock_game.host_id = 1
-        
-        # Configurar mocks para contar 5 jugadores
-        count_mock = MagicMock()
-        count_mock.count.return_value = 5
-        mock_db.query.return_value.filter.return_value = count_mock
+        # Atributos requeridos por validaciones
+        mock_game.min_players = 2
+        mock_game.max_players = 10
+
+        # Configurar mocks (sin pisar filter.return_value completo)
         mock_db.query.return_value.filter.return_value.first.return_value = mock_game
         mock_db.query.return_value.filter.return_value.all.return_value = mock_players
+        mock_db.query.return_value.filter.return_value.count.return_value = 5
         
         with patch("app.crud.create_deck_for_game") as mock_create_deck, \
              patch("app.crud.create_secrets_for_game") as mock_create_secrets, \
@@ -329,13 +331,13 @@ class TestInitGameLogic:
         mock_game.state = "waiting"
         mock_game.turn_player_id = None
         mock_game.host_id = 1
-        
-        # Configurar mocks
-        count_mock = MagicMock()
-        count_mock.count.return_value = 4
-        mock_db.query.return_value.filter.return_value = count_mock
+        # Atributos requeridos
+        mock_game.min_players = 2
+        mock_game.max_players = 6
+
         mock_db.query.return_value.filter.return_value.first.return_value = mock_game
         mock_db.query.return_value.filter.return_value.all.return_value = mock_players
+        mock_db.query.return_value.filter.return_value.count.return_value = 4
         
         with patch("app.crud.create_deck_for_game"), \
              patch("app.crud.create_secrets_for_game"), \

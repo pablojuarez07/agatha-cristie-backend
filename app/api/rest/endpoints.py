@@ -22,11 +22,6 @@ async def get_partidas(db: Session = Depends(get_db)):
     """Devuelve los datos de todas las partidas"""
     return get_all_games_logic(db)
 
-# @router.get("jugador/{player_id}/partida/{game_id}/mano", response_model=PlayerHandResponse, status_code=status.HTTP_200_OK)
-# async def obtener_mano_jugador(player_id: int, game_id: int, db: db_dependency):
-#    """Obtener las cartas en la mano de un jugador"""
-#    return {"ok": True}
-
 @router.get("/partida/{game_id}/lobby", response_model=LobbyResponse, status_code=status.HTTP_200_OK)
 async def get_lobby(game_id: int, db: db_dependency):
     """Devuelve la información del lobby de una partida"""
@@ -118,50 +113,3 @@ async def robar(game_id: str, player_id: str, db=Depends(get_db)) -> dict:
     await manager.broadcast(payload_json, game_id)
      
     return payload.model_dump()
-
-
-@router.post("/crear_carta_prueba", status_code=status.HTTP_201_CREATED)
-async def crear_carta_prueba(db: db_dependency):
-    """Crear cartas de prueba para testing"""
-    try:
-        # Crear algunas cartas de prueba para el jugador 1, partida 1
-        cartas_prueba = [
-            models.Card(
-                player_id=1, 
-                game_id=1, 
-                card_type="arma", 
-                description="Candelabro",
-                discarded=False
-            ),
-            models.Card(
-                player_id=1, 
-                game_id=1, 
-                card_type="lugar", 
-                description="Sala de billar",
-                discarded=False
-            ),
-            models.Card(
-                player_id=1, 
-                game_id=1, 
-                card_type="sospechoso", 
-                description="Srta. Escarlata",
-                discarded=False
-            )
-        ]
-        
-        for carta in cartas_prueba:
-            db.add(carta)
-        
-        db.commit()
-        return {"message": "Cartas de prueba creadas correctamente"}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Error: {str(e)}")
-
-"ESTE ENDPOINT SOLO ESTA PARA PROBAR LA BASE DE DATOS, LUEGO SE QUITA"""
-@router.post("/crear_jugador", status_code=status.HTTP_201_CREATED)
-async def crear_jugador(newplayer: PlayerBase, db: db_dependency):
-    db_player = models.Player(**newplayer.model_dump())
-    db.add(db_player)
-    db.commit()
-    
