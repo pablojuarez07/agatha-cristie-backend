@@ -11,6 +11,7 @@ class Player(Base):
     birthday = Column(Date, nullable=False)
     avatar = Column(String(50), nullable=True)
     murderer =  Column(Boolean, nullable=False)
+    accomplice =  Column(Boolean, nullable=False)
     
     game = relationship("Game", back_populates="players", foreign_keys=[game_id])
     cards = relationship("Card", back_populates="player")
@@ -49,6 +50,7 @@ class Game(Base):
     max_players = Column(Integer, nullable=False)
     min_players = Column(Integer, nullable=False)
     host_id = Column(Integer, ForeignKey("player.player_id"), nullable=True)
+    turn_player_id = Column(Integer, ForeignKey("player.player_id"), nullable=True)
     
     players = relationship("Player", back_populates="game", foreign_keys=[Player.game_id])
     cards = relationship("Card", back_populates="game", foreign_keys=[Card.game_id])

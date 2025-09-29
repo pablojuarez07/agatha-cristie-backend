@@ -1,11 +1,11 @@
 from typing import List, Optional
 from app.models import Player, Card
+from sqlalchemy import select, update, func
 
 
 class PlayerService:
     def __init__(self, db):
         self._db = db
-        self._game_services = GameService(db)
 
     def player_hand_count(self, partida_id: int, jugador_id: int) -> int:
         """
