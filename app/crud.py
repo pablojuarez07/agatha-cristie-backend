@@ -37,11 +37,116 @@ def get_all_games_logic(db) -> List[Dict]:
     finally:
         db.close()
 
-# Agregar esta función en app/crud.py
-
+        
 def get_game_started_logic(game_id: int, db) -> Dict:
     """Obtener información detallada de una partida iniciada"""
-    return True
+    try:
+        # Obtener la partida
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        
+        if not game:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Partida no encontrada"
+            )
+        
+        if game.state != "in_progress":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="La partida no está en curso"
+            )
+        
+        # Obtener todos los jugadores de la partida
+        players = db.query(Player).filter(Player.game_id == game_id).all()
+        
+        # Obtener el servicio de juego para contar cartas restantes
+        game_service = GameService(db)
+        remaining_cards = game_service.remaining_cards(game_id)
+        
+        # Obtener todas las cartas de la partida que están en mano de jugadores (no descartadas)
+        player_cards = db.query(Card).filter(
+            Card.game_id == game_id,
+            Card.player_id.isnot(None),
+            Card.discarded == False
+        ).all()
+        
+        # Agrupar cartas por jugador
+        cards_by_player = {}
+        for card in player_cards:
+            if card.player_id not in cards_by_player:
+                cards_by_player[card.player_id] = []
+            cards_by_player[card.player_id].append({
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "player_id": card.player_id,
+                "card_type": card.card_type,
+                "description": card.description,
+                "discarded": card.discarded
+            })
+        # Obtener todos los secretos de la partida que están en mano de jugadores
+        player_secrets = db.query(Secret).filter(
+            Secret.game_id == game_id,
+            Secret.player_id.isnot(None)
+        ).all()
+        secrets_by_player = {}
+        for secret in player_secrets:
+            if secret.player_id not in secrets_by_player:
+                secrets_by_player[secret.player_id] = []
+            secrets_by_player[secret.player_id].append({
+                "secret_id": secret.secret_id,
+                "game_id": secret.game_id,
+                "player_id": secret.player_id,
+                "card_type": secret.card_type,
+                "description": secret.description
+            })
+        
+        # Construir información detallada de cada jugador
+        players_info = []
+        for player in players:
+            player_cards_list = cards_by_player.get(player.player_id, [])
+            player_secrets_list = secrets_by_player.get(player.player_id, [])
+            
+            hand_count = len(player_cards_list)
+            
+            
+            players_info.append({
+                "player_id": player.player_id,
+                "game_id": player.game_id,
+                "name": player.name,
+                "avatar": player.avatar,
+                "birthday": player.birthday,
+                "murderer": player.murderer,
+                "accomplice": player.accomplice,
+                "is_host": player.player_id == game.host_id,
+                "hand_count": hand_count,
+                "hand_cards": player_cards_list,
+                "hand_secrets": player_secrets_list
+            })
+        
+        # Encontrar asesino y cómplice
+        murderer = next((p for p in players if p.murderer), None)
+        accomplice = next((p for p in players if p.accomplice), None)
+        
+        return {
+            "game_id": game.game_id,
+            "state": game.state,
+            "current_turn_player_id": game.turn_player_id,
+            "host_id": game.host_id,
+            "murderer_player_id": murderer.player_id if murderer else None,
+            "accomplice_player_id": accomplice.player_id if accomplice else None,
+            "total_players": len(players),
+            "players": players_info,
+            "remaining_cards": remaining_cards
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al obtener información de la partida: {str(e)}"
+        )
+
 
 def get_lobby_logic(game_id: int, db) -> Dict:
     """Obtener información del lobby de una partida"""

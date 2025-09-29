@@ -9,6 +9,7 @@ from app.crud import *
 from app.schemas import *
 from app.game.services import *
 
+
 router = APIRouter()
 
 models.Base.metadata.create_all(bind=engine)

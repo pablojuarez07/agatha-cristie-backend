@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from unittest.mock import MagicMock, patch
 from main import app
-from app.models import Game, Player, Card
+from app.models import Game, Player, Card, Secret
 from fastapi import HTTPException, status
 from app.api.rest.endpoints import get_db
 
@@ -145,7 +145,8 @@ class TestPartidaIniciadaEndpoint:
                     "accomplice": False,
                     "is_host": True,
                     "hand_count": 0,
-                    "hand_cards": []
+                    "hand_cards": [],
+                    "hand_secrets": []
                 }
             ]
         }
@@ -157,6 +158,7 @@ class TestPartidaIniciadaEndpoint:
             player = data["players"][0]
             assert player["hand_count"] == 0
             assert player["hand_cards"] == []
+            assert player["hand_secrets"] == []
 
 class TestPartidaIniciadaLogicUnit:
     """Tests unitarios para la función get_game_started_logic"""
@@ -169,7 +171,7 @@ class TestPartidaIniciadaLogicUnit:
         mock_game.state = "in_progress"
         mock_game.turn_player_id = 2
         mock_game.host_id = 1
-        
+
         # Mock de los jugadores
         mock_player1 = MagicMock()
         mock_player1.player_id = 1
@@ -178,7 +180,7 @@ class TestPartidaIniciadaLogicUnit:
         mock_player1.birthday = "1990-01-01"
         mock_player1.murderer = False
         mock_player1.accomplice = False
-        
+
         mock_player2 = MagicMock()
         mock_player2.player_id = 2
         mock_player2.name = "Carlos"
@@ -186,7 +188,7 @@ class TestPartidaIniciadaLogicUnit:
         mock_player2.birthday = "1992-05-15"
         mock_player2.murderer = False
         mock_player2.accomplice = False
-        
+
         mock_player3 = MagicMock()
         mock_player3.player_id = 3
         mock_player3.name = "Maria"
@@ -194,7 +196,7 @@ class TestPartidaIniciadaLogicUnit:
         mock_player3.birthday = "1988-11-20"
         mock_player3.murderer = True
         mock_player3.accomplice = False
-        
+
         # Mock de las cartas
         mock_card1 = MagicMock(spec=Card)
         mock_card1.card_id = 101
@@ -203,7 +205,7 @@ class TestPartidaIniciadaLogicUnit:
         mock_card1.card_type = "detective"
         mock_card1.description = "Detective #1"
         mock_card1.discarded = False
-        
+
         mock_card2 = MagicMock(spec=Card)
         mock_card2.card_id = 102
         mock_card2.game_id = 1
@@ -211,23 +213,32 @@ class TestPartidaIniciadaLogicUnit:
         mock_card2.card_type = "event"
         mock_card2.description = "Evento #1"
         mock_card2.discarded = False
-        
+
+        # Mock de los secretos
+        mock_secret1 = MagicMock(spec=Secret)
+        mock_secret1.secret_id = 201
+        mock_secret1.game_id = 1
+        mock_secret1.player_id = 1
+        mock_secret1.card_type = "Secreto"
+        mock_secret1.description = "Secreto #1"
+
         # Mock de los servicios
         mock_game_service = MagicMock()
         mock_game_service.remaining_cards.return_value = 15
-        
-        # Configurar los mocks
+
+        # Configurar los mocks - AÑADIR SECRETOS AL side_effect
         mock_db.query.return_value.filter.return_value.first.return_value = mock_game
         mock_db.query.return_value.filter.return_value.all.side_effect = [
             [mock_player1, mock_player2, mock_player3],  # Jugadores
-            [mock_card1, mock_card2]                     # Cartas
+            [mock_card1, mock_card2],                    # Cartas
+            [mock_secret1]                               # Secretos - NUEVO
         ]
-        
+
         with patch('app.crud.GameService', return_value=mock_game_service):
             from app.crud import get_game_started_logic
-            
+
             result = get_game_started_logic(1, mock_db)
-            
+
             assert result["game_id"] == 1
             assert result["state"] == "in_progress"
             assert result["current_turn_player_id"] == 2
@@ -236,14 +247,15 @@ class TestPartidaIniciadaLogicUnit:
             assert result["accomplice_player_id"] is None
             assert result["total_players"] == 3
             assert result["remaining_cards"] == 15
-            
+
             players = result["players"]
             assert len(players) == 3
-            
-            # Verificar jugador 1 tiene 2 cartas
+
+            # Verificar jugador 1 tiene 2 cartas y 1 secreto
             ana = next(p for p in players if p["player_id"] == 1)
             assert ana["hand_count"] == 2
             assert len(ana["hand_cards"]) == 2
+            assert len(ana["hand_secrets"]) == 1  # NUEVO: verificar secretos
 
     def test_get_partida_iniciada_logic_partida_no_existe(self, mock_db):
         """Test cuando la partida no existe"""
@@ -292,31 +304,34 @@ class TestPartidaIniciadaLogicUnit:
         mock_game.state = "in_progress"
         mock_game.turn_player_id = 1
         mock_game.host_id = 1
-        
+
         mock_player = MagicMock()
         mock_player.player_id = 1
         mock_player.name = "Jugador1"
         mock_player.avatar = "avatar1"
         mock_player.murderer = False
         mock_player.accomplice = False
-        
+
         mock_game_service = MagicMock()
         mock_game_service.remaining_cards.return_value = 0
-        
+
+        # Configurar los mocks - AÑADIR LISTA VACÍA PARA SECRETOS
         mock_db.query.return_value.filter.return_value.first.return_value = mock_game
         mock_db.query.return_value.filter.return_value.all.side_effect = [
             [mock_player],  # Jugadores
-            []              # Cartas vacías
+            [],             # Cartas vacías
+            []              # Secretos vacíos - NUEVO
         ]
-        
+
         with patch('app.crud.GameService', return_value=mock_game_service):
             from app.crud import get_game_started_logic
-            
+
             result = get_game_started_logic(1, mock_db)
-            
+
             player = result["players"][0]
             assert player["hand_count"] == 0
             assert player["hand_cards"] == []
+            assert player["hand_secrets"] == []  # NUEVO: verificar secretos vacíos
 
     """def test_get_partida_iniciada_logic_con_cartas_agrupadas(self, mock_db):
         Test específico para verificar agrupación correcta de cartas por jugador
@@ -429,7 +444,8 @@ class TestPartidaIniciadaIntegration:
                         "accomplice": False,
                         "is_host": True,
                         "hand_count": 6,
-                        "hand_cards": []
+                        "hand_cards": [],
+                        "hand_secrets": []
                     }
                 ]
             }
