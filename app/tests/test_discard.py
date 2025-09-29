@@ -17,8 +17,7 @@ def client():
 
 class TestDiscardEndpointComplete:
     """Suite COMPLETA de tests para el endpoint /descartar"""
-    
-    # ✅ TEST 1: Caso exitoso (happy path)
+
     def test_descartar_exitoso(self, client):
         discard_data = DiscardRequest(player_id=1, game_id=1, card_ids=[2, 3])
         
@@ -35,7 +34,6 @@ class TestDiscardEndpointComplete:
             assert response.status_code == 200
             mock_logic.assert_called_once()
 
-    # ✅ TEST 2: Jugador no existe
     def test_descartar_jugador_no_existe(self, client):
         discard_data = DiscardRequest(player_id=999, game_id=1, card_ids=[1])
         
@@ -50,7 +48,6 @@ class TestDiscardEndpointComplete:
             assert response.status_code == 404
             assert "Jugador no encontrado" in response.text
 
-    # ✅ TEST 3: Esquema inválido
     def test_descartar_esquema_invalido(self, client):
         # Datos mal formados - FastAPI debería rechazarlos automáticamente
         invalid_data = {
@@ -63,7 +60,6 @@ class TestDiscardEndpointComplete:
         assert response.status_code == 422  # Unprocessable Entity
         assert "detail" in response.json()
 
-    # ✅ TEST 4: Cartas no válidas para descartar
     def test_descartar_cartas_invalidas(self, client):
         discard_data = DiscardRequest(player_id=1, game_id=1, card_ids=[999, 1000])
         
@@ -77,7 +73,6 @@ class TestDiscardEndpointComplete:
             assert response.status_code == 400
             assert "cartas no son válidas" in response.text
 
-    # ✅ TEST 5: Lista de cartas vacía
     def test_descartar_lista_vacia(self, client):
         discard_data = DiscardRequest(player_id=1, game_id=1, card_ids=[])
         
@@ -90,7 +85,6 @@ class TestDiscardEndpointComplete:
             response = client.put("/descartar", json=discard_data.model_dump())
             assert response.status_code == 400
 
-    # ✅ TEST 6: Error interno del servidor
     def test_descartar_error_interno(self, client):
         discard_data = DiscardRequest(player_id=1, game_id=1, card_ids=[1, 2])
         
@@ -101,7 +95,6 @@ class TestDiscardEndpointComplete:
             assert response.status_code == 500
             assert "Error interno" in response.text
 
-    # ✅ TEST 7: Datos realistas con respuesta completa
     def test_descartar_con_datos_reales(self, client):
         discard_data = DiscardRequest(player_id=1, game_id=1, card_ids=[101, 102])
         
