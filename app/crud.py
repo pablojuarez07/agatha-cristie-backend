@@ -509,7 +509,7 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"Asesino"
+                description=f"3"
             ))
     
     player_count = db.query(Player).filter(Player.game_id == game_id).count()
@@ -519,7 +519,7 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"Secreto #{i+1}"
+                description=f"6"
             ))
     elif player_count == 3:
         for i in range(8):
@@ -527,7 +527,7 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"Secreto #{i+1}"
+                description=f"6"
             ))
     elif player_count == 4:
         for i in range(11):
@@ -535,7 +535,7 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"Secreto #{i+1}"
+                description=f"6"
             ))
     elif player_count == 5:
         for i in range(13):
@@ -543,13 +543,13 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"Secreto #{i+1}"
+                description=f"6"
             ))
         secrets.append(Secret(
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"Complice"
+                description=f"4"
             ))
     else:
         for i in range(16):
@@ -557,13 +557,13 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"Secreto #{i+1}"
+                description=f"6"
             ))
         secrets.append(Secret(
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"Complice"
+                description=f"4"
             ))
         
     db.add_all(secrets)
@@ -586,34 +586,191 @@ def create_deck_for_game(game_id: int, db) -> None:
     cards: list[Card] = []
 
     # 25 detectives (repetidos)
-    for i in range(25):
-        cards.append(Card(
-            game_id=game_id,
-            player_id=None,
-            card_type="detective",
-            description=f"Detective #{i+1}",
-            discarded=False
-        ))
-
-    # 22 eventos
-    for i in range(22):
-        cards.append(Card(
-            game_id=game_id,
-            player_id=None,
-            card_type="event",
-            description=f"Event #{i+1}",
-            discarded=False
-        ))
-
-    # 4 devious
+    # Harley Quin Wildcard 4
     for i in range(4):
         cards.append(Card(
             game_id=game_id,
             player_id=None,
-            card_type="devious",
-            description=f"Devious #{i+1}",
+            card_type="detective",
+            description=f"14",
             discarded=False
         ))
+    # Adriane Oliver 3
+    for i in range(3):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="detective",
+            description=f"15",
+            discarded=False
+        ))
+    # Miss Marple 3
+    for i in range(3):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="detective",
+            description=f"8",
+            discarded=False
+        ))
+    # Parker Pyne 3
+    for i in range(3):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="detective",
+            description=f"10",
+            discarded=False
+        ))
+    # Tommy Beresford 2
+    for i in range(2):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="detective",
+            description=f"12",
+            discarded=False
+        ))
+    # Lady Eileen "Bundle" Brent 3
+    for i in range(3):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="detective",
+            description=f"11",
+            discarded=False
+        ))
+    # Tuppence Beresford 2
+    for i in range(2):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="detective",
+            description=f"13",
+            discarded=False
+        ))
+    # Hercule Poirot 3
+    for i in range(3):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="detective",
+            description=f"7",
+            discarded=False
+        ))
+    # Mr Satterthwaite 2
+    for i in range(2):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="detective",
+            description=f"9",
+            discarded=False
+        ))
+
+
+    # 22 eventos
+    # Delay the murderer's espace! 3
+    for i in range(3):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="event",
+            description=f"23",
+            discarded=False
+        ))
+    # Point your suspicions 3
+    for i in range(3):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="event",
+            description=f"25",
+            discarded=False
+        ))
+    # Dead card folly 3
+    for i in range(3):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="event",
+            description=f"19",
+            discarded=False
+        ))
+    # Another Victim 2
+    for i in range(2):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="event",
+            description=f"18",
+            discarded=False
+        ))
+    # Look into the ashes 3
+    for i in range(3):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="event",
+            description=f"20",
+            discarded=False
+        ))
+    # Card trade 3
+    for i in range(3):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="event",
+            description=f"21",
+            discarded=False
+        ))
+    # And then there was one more... 2
+    for i in range(2):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="event",
+            description=f"22",
+            discarded=False
+        ))
+    # Early train to paddington 2
+    for i in range(2):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="event",
+            description=f"24",
+            discarded=False
+        ))
+    # Cards off the table 1
+    cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="event",
+            description=f"17",
+            discarded=False
+        ))
+
+
+    # 4 devious
+    # Social Faux Pas 3
+    for i in range(3):
+        cards.append(Card(
+            game_id=game_id,
+            player_id=None,
+            card_type="devious",
+            description=f"27",
+            discarded=False
+        ))
+    # Blackmailed 1
+    cards.append(Card(
+        game_id=game_id,
+        player_id=None,
+        card_type="devious",
+        description=f"26",
+        discarded=False
+    ))
+
 
     # 10 not so fast
     for i in range(10):
@@ -621,16 +778,17 @@ def create_deck_for_game(game_id: int, db) -> None:
             game_id=game_id,
             player_id=None,
             card_type="not_so_fast",
-            description="Not so fast",
+            description="16",
             discarded=False
         ))
+
 
     # 1 murderer escapes
     cards.append(Card(
         game_id=game_id,
         player_id=None,
         card_type="murderer_escapes",
-        description="Murderer Escapes",
+        description="2",
         discarded=False
     ))
 
