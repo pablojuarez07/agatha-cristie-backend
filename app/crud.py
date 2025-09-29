@@ -194,6 +194,14 @@ def get_lobby_logic(game_id: int, db) -> Dict:
 async def create_game_logic(game, player, ws_id, db) -> Dict:
     """Crear una nueva partida"""
     try:
+        
+        if game.max_players > 6 or game.min_players < 2 or game.max_players < game.min_players:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="La cantidad de jugadores debe ser como máximo 6, la mínima 2, y la máxima debe ser mayor o igual a la mínima"
+            )
+        
+        
         db_game = Game(
             state="waiting",
             max_players=game.max_players,
@@ -251,6 +259,20 @@ async def create_game_logic(game, player, ws_id, db) -> Dict:
 async def join_game_logic(game_id, player, ws_id, db) -> Dict:
     """Unirse a una partida existente"""
     try:
+        
+        db_game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not db_game:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Partida no encontrada"
+            )
+
+        current_players = db.query(Player).filter(Player.game_id == game_id).count()
+        if current_players == db_game.max_players:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="La partida ya tiene el máximo de jugadores"
+            )
         
         db_player = Player(
             game_id=game_id,
@@ -314,6 +336,13 @@ async def init_game_logic(game_id: int, db) -> Dict:
         db_game = db.query(Game).filter(Game.game_id == game_id).first()
         if not db_game:
             raise HTTPException(status_code=404, detail="Partida no encontrada")
+        
+        player_count = db.query(Player).filter(Player.game_id == game_id).count()
+        if player_count < db_game.min_players:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Se requieren al menos {db_game.min_players} jugadores para iniciar la partida"
+            )
 
         # Ordenar jugadores por cercanía a la fecha 15 de septiembre (no importa el año)
         db_players = db.query(Player).filter(Player.game_id == game_id).all()
