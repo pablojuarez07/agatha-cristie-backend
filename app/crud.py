@@ -83,15 +83,35 @@ def get_game_started_logic(game_id: int, db) -> Dict:
                 "description": card.description,
                 "discarded": card.discarded
             })
+        # Obtener todos los secretos de la partida que están en mano de jugadores
+        player_secrets = db.query(Secret).filter(
+            Secret.game_id == game_id,
+            Secret.player_id.isnot(None)
+        ).all()
+        secrets_by_player = {}
+        for secret in player_secrets:
+            if secret.player_id not in secrets_by_player:
+                secrets_by_player[secret.player_id] = []
+            secrets_by_player[secret.player_id].append({
+                "secret_id": secret.secret_id,
+                "game_id": secret.game_id,
+                "player_id": secret.player_id,
+                "card_type": secret.card_type,
+                "description": secret.description
+            })
         
         # Construir información detallada de cada jugador
         players_info = []
         for player in players:
             player_cards_list = cards_by_player.get(player.player_id, [])
+            player_secrets_list = secrets_by_player.get(player.player_id, [])
+            
             hand_count = len(player_cards_list)
+            
             
             players_info.append({
                 "player_id": player.player_id,
+                "game_id": player.game_id,
                 "name": player.name,
                 "avatar": player.avatar,
                 "birthday": player.birthday,
@@ -99,7 +119,8 @@ def get_game_started_logic(game_id: int, db) -> Dict:
                 "accomplice": player.accomplice,
                 "is_host": player.player_id == game.host_id,
                 "hand_count": hand_count,
-                "hand_cards": player_cards_list  # Cartas específicas
+                "hand_cards": player_cards_list,
+                "hand_secrets": player_secrets_list
             })
         
         # Encontrar asesino y cómplice
@@ -126,11 +147,6 @@ def get_game_started_logic(game_id: int, db) -> Dict:
             detail=f"Error al obtener información de la partida: {str(e)}"
         )
 
-# Agregar esta función en app/crud.py
-
-def get_game_started_logic(game_id: int, db) -> Dict:
-    """Obtener información detallada de una partida iniciada"""
-    return True
 
 def get_lobby_logic(game_id: int, db) -> Dict:
     """Obtener información del lobby de una partida"""

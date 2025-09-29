@@ -22,7 +22,7 @@ class SecretBase(BaseModel):
     secret_id: int
     game_id: int
     player_id: int
-    secret_type: str
+    card_type: str
     description: str
 
 class PlayerBase(BaseModel):
@@ -115,6 +115,7 @@ class PlayerGameInfo(PlayerBase):
     is_host: bool = False
     hand_count: int = 0 # Cantidad de cartas en mano
     hand_cards: List[CardBase] = []
+    hand_secrets: List[SecretBase] = []
 
     # Podemos agregar propiedades computadas si quieres mantener la consistencia de nombres
     @property
