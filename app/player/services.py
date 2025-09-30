@@ -1,0 +1,25 @@
+from typing import List, Optional
+from app.models import Player, Card
+from sqlalchemy import select, update, func
+
+
+class PlayerService:
+    def __init__(self, db):
+        self._db = db
+
+    def player_hand_count(self, partida_id: int, jugador_id: int) -> int:
+        """
+        Devuelve la cantidad de cartas que tiene un jugador en una partida.
+        Solo cuenta las cartas que no fueron descartadas.
+        """
+        count = self._db.execute(
+            select(func.count()).select_from(Card).where(
+                Card.game_id == partida_id,
+                Card.player_id == jugador_id,
+                Card.discarded.is_(False)
+            )
+        ).scalar_one()
+
+        return count
+
+    

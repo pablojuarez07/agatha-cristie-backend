@@ -1,0 +1,58 @@
+from sqlalchemy import Column, Integer, String, ForeignKey, Boolean, Date
+from app.database import Base
+from sqlalchemy.orm import relationship
+
+class Player(Base):
+    __tablename__ = "player"
+
+    player_id = Column(Integer, primary_key=True, index=True)
+    game_id = Column(Integer, ForeignKey("game.game_id"), nullable=False)
+    name = Column(String(50), nullable=False)
+    birthday = Column(Date, nullable=False)
+    avatar = Column(String(50), nullable=True)
+    murderer =  Column(Boolean, nullable=False)
+    accomplice =  Column(Boolean, nullable=False)
+    
+    game = relationship("Game", back_populates="players", foreign_keys=[game_id])
+    cards = relationship("Card", back_populates="player")
+    secrets = relationship("Secret", back_populates="player")
+
+class Card(Base):
+    __tablename__ = "cards"
+
+    card_id = Column(Integer, primary_key=True, index=True)
+    game_id = Column(Integer, ForeignKey("game.game_id"), nullable=False)
+    player_id = Column(Integer, ForeignKey("player.player_id"), nullable=True) 
+    card_type = Column(String(50), nullable=False)
+    description = Column(String(50), nullable=False)
+    discarded =  Column(Boolean, nullable=False)
+    
+    player = relationship("Player", back_populates="cards")
+    game = relationship("Game", back_populates="cards", foreign_keys=[game_id])
+
+class Secret(Base):
+    __tablename__ = "secrets"
+
+    secret_id = Column(Integer, primary_key=True, index=True)
+    game_id = Column(Integer, ForeignKey("game.game_id"), nullable=False)
+    player_id = Column(Integer, ForeignKey("player.player_id"), nullable=True) 
+    card_type = Column(String(50), nullable=False)
+    description = Column(String(50), nullable=False)
+    
+    player = relationship("Player", back_populates="secrets")
+    game = relationship("Game", back_populates="secrets", foreign_keys=[game_id])
+
+class Game(Base):
+    __tablename__ = "game"
+
+    game_id = Column(Integer, primary_key=True, index=True)
+    state = Column(String(50), nullable=False)
+    max_players = Column(Integer, nullable=False)
+    min_players = Column(Integer, nullable=False)
+    host_id = Column(Integer, ForeignKey("player.player_id"), nullable=True)
+    turn_player_id = Column(Integer, ForeignKey("player.player_id"), nullable=True)
+    
+    players = relationship("Player", back_populates="game", foreign_keys=[Player.game_id])
+    cards = relationship("Card", back_populates="game", foreign_keys=[Card.game_id])
+    secrets = relationship("Secret", back_populates="game", foreign_keys=[Secret.game_id])
+    host = relationship("Player", foreign_keys=[host_id])
