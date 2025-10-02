@@ -24,7 +24,7 @@ class GameService:
                 .where(Card.game_id == partida_id,
                        Card.player_id.is_(None),
                        Card.discarded.is_not(True),
-                       Card.description != "Murderer Escapes")
+                       Card.description != "2")
                 .order_by(func.random())
                 .limit(amount)
                 .subquery()
@@ -95,7 +95,7 @@ class GameService:
                 select(Secret)
                 .where(Secret.game_id == partida_id,
                     Secret.player_id.is_(None),
-                    Secret.description.ilike("%Asesino%"))
+                    Secret.description.ilike("%3%"))
             ).scalar_one_or_none()
             
             if secreto_asesino:
@@ -111,7 +111,7 @@ class GameService:
                 select(Secret)
                 .where(Secret.game_id == partida_id,
                     Secret.player_id.is_(None),
-                    Secret.description.ilike("%Complice%"))
+                    Secret.description.ilike("%4%"))
             ).scalar_one_or_none()
             
             if secreto_complice:
@@ -131,8 +131,8 @@ class GameService:
                 .where(
                     Secret.game_id == partida_id,
                     Secret.player_id.is_(None),
-                    ~Secret.description.ilike("%Asesino%"),
-                    ~Secret.description.ilike("%Complice%")
+                    ~Secret.description.ilike("%3%"),
+                    ~Secret.description.ilike("%4%")
                 )
                 .order_by(func.random())
                 .limit(amount)
@@ -156,8 +156,8 @@ class GameService:
                 .where(
                     Secret.game_id == partida_id,
                     Secret.player_id.is_(None),
-                    ~Secret.description.ilike("%Asesino%"),
-                    ~Secret.description.ilike("%Complice%")
+                    ~Secret.description.ilike("%3%"),
+                    ~Secret.description.ilike("%4%")
                 )
                 .order_by(func.random())
                 .limit(needed)

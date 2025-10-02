@@ -45,22 +45,22 @@ def create_test_cards(game_id: int | None = 1, player_id: int | None = None):
 def create_test_secrets_for_game(game_id: int | None = 1):
     """Crea secrets de prueba para una partida (game) - 16 secretos como en el juego real."""
     return [
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Asesino"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Complice"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #1"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #2"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #3"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #4"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #5"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #6"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #7"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #8"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #9"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #10"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #11"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #12"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #13"),
-        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="Secreto #14"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="3"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="4"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
+        Secret(game_id=game_id, player_id=None, card_type="Secreto", description="6"),
     ]
 
 
@@ -145,12 +145,12 @@ def test_give_secrets_to_murderer(db_session):
     assert len(assigned_secrets) == 3
     
     # Verificar que el asesino recibió el secreto de "Asesino"
-    asesino_secret = next((s for s in assigned_secrets if s.description == "Asesino"), None)
+    asesino_secret = next((s for s in assigned_secrets if s.description == "3"), None)
     assert asesino_secret is not None
     assert asesino_secret.player_id == player.player_id
     
     # Verificar que recibió 2 secretos adicionales
-    otros_secretos = [s for s in assigned_secrets if s.description != "Asesino"]
+    otros_secretos = [s for s in assigned_secrets if s.description != "3"]
     assert len(otros_secretos) == 2
 
 
@@ -178,12 +178,12 @@ def test_give_secrets_to_accomplice(db_session):
     assert len(assigned_secrets) == 3
     
     # Verificar que el cómplice recibió el secreto de "Complice"
-    complice_secret = next((s for s in assigned_secrets if s.description == "Complice"), None)
+    complice_secret = next((s for s in assigned_secrets if s.description == "4"), None)
     assert complice_secret is not None
     assert complice_secret.player_id == player.player_id
     
     # Verificar que recibió 2 secretos adicionales
-    otros_secretos = [s for s in assigned_secrets if s.description != "Complice"]
+    otros_secretos = [s for s in assigned_secrets if s.description != "4"]
     assert len(otros_secretos) == 2
 
 
@@ -242,10 +242,10 @@ def test_give_secrets_always_three(db_session):
         
         # Verificaciones específicas por rol
         if player.murderer:
-            asesino_secret = next((s for s in assigned_secrets if s.description == "Asesino"), None)
+            asesino_secret = next((s for s in assigned_secrets if s.description == "3"), None)
             assert asesino_secret is not None
         elif player.accomplice:
-            complice_secret = next((s for s in assigned_secrets if s.description == "Complice"), None)
+            complice_secret = next((s for s in assigned_secrets if s.description == "4"), None)
             assert complice_secret is not None
 
 
@@ -298,6 +298,6 @@ def test_give_secrets_roles_assigned_correctly(db_session):
     assert len(secretos_normal) == 3
 
     # Verificar roles específicos
-    assert any(s.description == "Asesino" for s in secretos_asesino)
-    assert any(s.description == "Complice" for s in secretos_complice)
-    assert not any(s.description in ["Asesino", "Complice"] for s in secretos_normal)
+    assert any(s.description == "3" for s in secretos_asesino)
+    assert any(s.description == "4" for s in secretos_complice)
+    assert not any(s.description in ["3", "4"] for s in secretos_normal)
