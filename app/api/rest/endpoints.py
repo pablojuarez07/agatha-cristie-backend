@@ -68,7 +68,7 @@ async def iniciar_partida(game_id: int, db: Session = Depends(get_db)):
 async def descartar_cartas(discard_request: DiscardRequest, db: db_dependency):
     """Descartar cartas de la mano de un jugador"""
     try:
-        return discard_cards_logic(discard_request.model_dump(), db)
+        return await discard_cards_logic(discard_request.model_dump(), db)
     except HTTPException:
         raise  # Re-lanza las HTTPExceptions que ya manejamos
     except Exception as e:

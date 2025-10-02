@@ -1,7 +1,7 @@
 # tests/test_discard_complete.py
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, AsyncMock, patch
 from main import app
 from app.schemas import DiscardRequest
 from app.database import get_db
@@ -134,18 +134,21 @@ class TestDiscardEndpointComplete:
 class TestDiscardLogicUnit:
     """Tests unitarios de la lógica de negocio"""
     
-    def test_discard_logic_exitosa(self):
+    @pytest.mark.asyncio
+    async def test_discard_logic_exitosa(self):
         from app.crud import discard_cards_logic
-        
+
         discard_data = {"player_id": 1, "game_id": 1, "card_ids": [1, 2]}
-        
+
         mock_db = MagicMock()
         mock_player = MagicMock()
         mock_cards = [MagicMock(), MagicMock()]
-        
+
         mock_db.query.return_value.filter.return_value.first.return_value = mock_player
         mock_db.query.return_value.filter.return_value.all.return_value = mock_cards
-        
-        result = discard_cards_logic(discard_data, mock_db)
-        assert "discarded_cards" in result
-        assert result["player_id"] == 1
+
+        # Mockea el manager.broadcast para evitar errores de serialización
+        with patch("app.crud.manager.broadcast", new=AsyncMock()):
+            result = await discard_cards_logic(discard_data, mock_db)
+            assert "discarded_cards" in result
+            assert result["player_id"] == 1

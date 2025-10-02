@@ -12,6 +12,7 @@ import random
 
 HAND_SIZE = 6
 TURN_ORDER: dict[int, list[int]] = {}
+DISCARDED_CARDS: dict[int, list[CardBase]] = {}
 
 def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
@@ -38,7 +39,6 @@ def get_all_games_logic(db) -> List[Dict]:
     finally:
         db.close()
 
-        
 def get_game_started_logic(game_id: int, db) -> Dict:
     """Obtener información detallada de una partida iniciada"""
     try:
@@ -147,7 +147,6 @@ def get_game_started_logic(game_id: int, db) -> Dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al obtener información de la partida: {str(e)}"
         )
-
 
 def get_lobby_logic(game_id: int, db) -> Dict:
     """Obtener información del lobby de una partida"""
@@ -329,7 +328,6 @@ async def join_game_logic(game_id, player, ws_id, db) -> Dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al unirse a la partida: {str(e)}"
         )
-        
 
 async def init_game_logic(game_id: int, db) -> Dict:
     """Iniciar una partida existente"""
@@ -344,6 +342,7 @@ async def init_game_logic(game_id: int, db) -> Dict:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Se requieren al menos {db_game.min_players} jugadores para iniciar la partida"
             )
+        DISCARDED_CARDS[game_id] = []
 
         # Ordenar jugadores por cercanía a la fecha 15 de septiembre (no importa el año)
         db_players = db.query(Player).filter(Player.game_id == game_id).all()
@@ -455,7 +454,7 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
             detail=f"Error al obtener la mano del jugador: {str(e)}"
         )
 
-def discard_cards_logic(discard_data: Dict, db) -> Dict:
+async def discard_cards_logic(discard_data: Dict, db) -> Dict:
     """Descartar cartas de la mano de un jugador"""
     try:
         player_id = discard_data["player_id"]
@@ -489,26 +488,48 @@ def discard_cards_logic(discard_data: Dict, db) -> Dict:
             )
         
         # Marcar las cartas como descartadas
-        discarded_cards_info = []
+
         for card in valid_cards:
             card.discarded = True
-            discarded_cards_info.append({
-                "card_id": card.card_id,
-                "card_type": card.card_type,
-                "description": card.description
-            })
+            if game_id not in DISCARDED_CARDS:
+                DISCARDED_CARDS[game_id] = []
+            DISCARDED_CARDS[game_id].append(card)
         
         db.commit()
         
         # Obtener la mano actualizada del jugador
         updated_hand = get_player_hand_logic(player_id, game_id, db)
-        
+
+        # Convierte las cartas descartadas a dicts serializables
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "player_id": card.player_id,
+                "card_type": card.card_type,
+                "description": card.description,
+                "discarded": card.discarded
+            }
+            for card in DISCARDED_CARDS[game_id]
+        ]
+
+        await manager.broadcast({
+            "titulo": "jugador_descarta",
+            "datos": {
+                "player_id": player_id,
+                "game_id": game_id,
+                "discarded_cards": discarded_cards_serializable,
+                "remaining_hand": updated_hand["hand"],
+                "message": f"Se descartaron {len(discarded_cards_serializable)} cartas correctamente"
+            }
+        }, str(game_id))
+
         return {
             "player_id": player_id,
             "game_id": game_id,
-            "discarded_cards": discarded_cards_info,
+            "discarded_cards": discarded_cards_serializable,
             "remaining_hand": updated_hand["hand"],
-            "message": f"Se descartaron {len(discarded_cards_info)} cartas correctamente"
+            "message": f"Se descartaron {len(discarded_cards_serializable)} cartas correctamente"
         }
         
     except HTTPException:
