@@ -498,7 +498,7 @@ def discard_cards_logic(discard_data: Dict, db) -> Dict:
             detail=f"Error al descartar cartas: {str(e)}"
         )
 
-def next_turn_logic(game_id: int, db) -> Dict:
+async def next_turn_logic(game_id: int, db) -> Dict:
     """Pasa el turno al siguiente jugador según TURN_ORDER y devuelve el nuevo jugador con el turno"""
     # Obtener el juego
     game = db.query(Game).filter(Game.game_id == game_id).first()
@@ -523,6 +523,14 @@ def next_turn_logic(game_id: int, db) -> Dict:
     # Actualizar el turno en la base de datos
     game.turn_player_id = next_player_id
     db.commit()
+
+    await manager.broadcast({
+        "titulo": "cambio_de_turno",
+        "datos": {
+            "game_id": game_id,
+            "new_turn_player_id": next_player_id
+        }
+    }, str(game_id))
 
     # Devolver el nuevo jugador con el turno
     return {

@@ -72,7 +72,7 @@ async def descartar_cartas(discard_request: DiscardRequest, db: db_dependency):
 @router.put("/pasar_turno/{game_id}", response_model=dict, status_code=status.HTTP_200_OK)
 async def pasar_turno(game_id: int, db: Session = Depends(get_db)):
     """Pasar turno"""
-    return next_turn_logic(game_id, db)
+    return await next_turn_logic(game_id, db)
 
 @router.put("/robar/{game_id}/{player_id}", response_model=dict, status_code=status.HTTP_201_CREATED)
 async def robar(game_id: str, player_id: str, db=Depends(get_db)) -> dict:
