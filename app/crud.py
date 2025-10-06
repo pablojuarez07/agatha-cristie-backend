@@ -136,6 +136,7 @@ def get_game_started_logic(game_id: int, db) -> Dict:
             "murderer_player_id": murderer.player_id if murderer else None,
             "accomplice_player_id": accomplice.player_id if accomplice else None,
             "total_players": len(players),
+            "discarded_cards": [],
             "players": players_info,
             "remaining_cards": remaining_cards
         }
@@ -518,6 +519,7 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
             "datos": {
                 "player_id": player_id,
                 "game_id": game_id,
+
                 "discarded_cards": discarded_cards_serializable,
                 "remaining_hand": updated_hand["hand"],
                 "message": f"Se descartaron {len(discarded_cards_serializable)} cartas correctamente"
