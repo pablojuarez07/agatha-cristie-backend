@@ -36,8 +36,7 @@ def get_all_games_logic(db) -> List[Dict]:
         )
     finally:
         db.close()
-
-        
+   
 def get_game_started_logic(game_id: int, db) -> Dict:
     """Obtener información detallada de una partida iniciada"""
     try:
@@ -131,6 +130,7 @@ def get_game_started_logic(game_id: int, db) -> Dict:
             "game_id": game.game_id,
             "state": game.state,
             "current_turn_player_id": game.turn_player_id,
+            "turn_order": TURN_ORDER[game.game_id],
             "host_id": game.host_id,
             "murderer_player_id": murderer.player_id if murderer else None,
             "accomplice_player_id": accomplice.player_id if accomplice else None,
@@ -146,7 +146,6 @@ def get_game_started_logic(game_id: int, db) -> Dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al obtener información de la partida: {str(e)}"
         )
-
 
 def get_lobby_logic(game_id: int, db) -> Dict:
     """Obtener información del lobby de una partida"""
@@ -329,7 +328,6 @@ async def join_game_logic(game_id, player, ws_id, db) -> Dict:
             detail=f"Error al unirse a la partida: {str(e)}"
         )
         
-
 async def init_game_logic(game_id: int, db) -> Dict:
     """Iniciar una partida existente"""
     try:
@@ -499,7 +497,39 @@ def discard_cards_logic(discard_data: Dict, db) -> Dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al descartar cartas: {str(e)}"
         )
-        
+
+def next_turn_logic(game_id: int, db) -> Dict:
+    """Pasa el turno al siguiente jugador según TURN_ORDER y devuelve el nuevo jugador con el turno"""
+    # Obtener el juego
+    game = db.query(Game).filter(Game.game_id == game_id).first()
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+    # Obtener el orden de turnos
+    turn_order = TURN_ORDER.get(game_id)
+    if not turn_order or len(turn_order) == 0:
+        raise HTTPException(status_code=400, detail="No hay orden de turnos definido para esta partida")
+
+    # Buscar el índice del jugador actual
+    try:
+        idx = turn_order.index(game.turn_player_id)
+    except ValueError:
+        idx = 0  # Si no está, empieza por el primero
+
+    # Calcular el siguiente jugador
+    next_idx = (idx + 1) % len(turn_order)
+    next_player_id = turn_order[next_idx]
+
+    # Actualizar el turno en la base de datos
+    game.turn_player_id = next_player_id
+    db.commit()
+
+    # Devolver el nuevo jugador con el turno
+    return {
+        "game_id": game_id,
+        "new_turn_player_id": next_player_id
+    }
+
 # Funciones auxiliares
 def create_secrets_for_game(game_id: int, db) -> None:
     
