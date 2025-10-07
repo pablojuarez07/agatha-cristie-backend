@@ -1,7 +1,8 @@
 from typing import List, Dict
 from urllib import request
 from fastapi import HTTPException, status
-from app.models import Game, Player, Card, Secret
+from app.models import Game, Player, Card, Secret, Deck
+from fastapi.encoders import jsonable_encoder
 from fastapi import HTTPException, status
 from app.api.websocket.endpoints import manager
 from app.game.services import GameService
@@ -12,7 +13,6 @@ import random
 
 HAND_SIZE = 6
 TURN_ORDER: dict[int, list[int]] = {}
-REGULAR_CARDS: dict[int, list[CardBase]] = {}
 
 def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
@@ -138,7 +138,6 @@ def get_game_started_logic(game_id: int, db) -> Dict:
             "accomplice_player_id": accomplice.player_id if accomplice else None,
             "total_players": len(players),
             "players": players_info,
-            "regular_cards": REGULAR_CARDS[game.game_id],
             "remaining_cards": remaining_cards
         }
         
@@ -397,16 +396,45 @@ async def init_game_logic(game_id: int, db) -> Dict:
             Card.player_id.is_(None),
             Card.discarded.is_(False)
         ).all()
+        
+        # Construir mazo en tabla Deck con orden aleatorio único
+        # Limpia cualquier mazo previo del mismo game (idempotente)
+        db.query(Deck).filter(Deck.game_id == game_id).delete(synchronize_session=False)
 
-        # Separar la carta "murderer_escapes" y ponerla al final
-        murderer_escapes = [c for c in regular_cards if c.card_type == "murderer_escapes"]
-        other_cards = [c for c in regular_cards if c.card_type != "murderer_escapes"]
-        ordered_cards = other_cards + murderer_escapes
+        total = len(regular_cards)
+        if total > 0:
+            # Separar la única 'murderer_escapes' para ubicarla al final
+            escape_card = next((c for c in regular_cards if c.card_type == "murderer_escapes"), None)
+            others = [c for c in regular_cards if c is not escape_card]
 
-        REGULAR_CARDS[game_id] = [
-            CardBase.model_validate(c, from_attributes=True)
-            for c in ordered_cards
-        ]
+            # Posiciones para las demás: 1..len(others), barajadas
+            posiciones_otros = list(range(1, len(others) + 1))
+            random.shuffle(posiciones_otros)
+
+            deck_rows = [
+                Deck(
+                    game_id=game_id,
+                    card_id=card.card_id,
+                    position=pos,
+                    discarded=False
+                )
+                for card, pos in zip(others, posiciones_otros)
+            ]
+
+            # Poner 'murderer_escapes' última (position = total)
+            if escape_card:
+                deck_rows.append(
+                    Deck(
+                        game_id=game_id,
+                        card_id=escape_card.card_id,
+                        position=total,
+                        discarded=False
+                    )
+                )
+
+            db.add_all(deck_rows)
+            db.commit()
+
         
         # mandar por ws a la lista de partidas que la partida ha comenzado
         await manager.broadcast({
@@ -521,127 +549,131 @@ def discard_cards_logic(discard_data: Dict, db) -> Dict:
         )
         
 async def robar_logic(game_id: str, player_id: str, db) -> dict:
-    """Robar Carta"""
-    # vemos si hay conexiones en esa aprtida
-    """
-    has_connections = any(g == game_id for g, w, ws in manager.connections)
-    if not has_connections:
-        raise HTTPException(status_code=404, detail=f"No hay conexiones activas para la partida {game_id}")
-    """
-    
-    game_service = GameService(db)
-    player_service = PlayerService(db)
+    """Robar carta(s) desde el mazo persistido en Deck"""
+    try:
+        game_service = GameService(db)
+        player_service = PlayerService(db)
 
-    game_id_int = int(game_id)
-    player_id_int = int(player_id)
-    
-    # WARNING: este valor tiene que ser un  valor constante definido
-    # lo dejo que sea negativo por algun error para identificar
-    
-    # ver cual es la carta que tengo que sacar del mazo, despues la busco en la bd, la asigno al jugador y le hago pop de la lista de cartas regulares
-    # cambiar la funcion give_normal_card, crear una nueva que reemplace a esa en este endpoint
-    
-    amount = 6 - player_service.player_hand_count(game_id_int, player_id_int)
-    if amount <= 0:
-        raise HTTPException(status_code=400, detail="No puedes robar cartas si ya tienes 6 o más cartas en la mano")
-    
-        # Rehidratar mazo en memoria si no existe (p. ej. tras reinicio)
-    deck = REGULAR_CARDS.get(game_id_int)
-    if deck is None:
-        regular_cards = db.query(Card).filter(
+        game_id_int = int(game_id)
+        player_id_int = int(player_id)
+
+        # Cuántas necesita para llegar a HAND_SIZE
+        amount = 6 - player_service.player_hand_count(game_id_int, player_id_int)
+        if amount <= 0:
+            raise HTTPException(status_code=400, detail="No puedes robar cartas si ya tienes 6 o más cartas en la mano")
+
+        # Query base
+        query = (
+            db.query(Deck, Card)
+            .join(Card, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id_int,
+                Deck.discarded.is_(False),
+                Card.game_id == game_id_int,
+                Card.player_id.is_(None),
+                Card.discarded.is_(False),
+                Card.card_type != "murderer_escapes"
+            )
+            .order_by(Deck.position.asc())
+            .limit(amount)
+        )
+
+        # Evitar FOR UPDATE en SQLite
+        try:
+            if db.bind and db.bind.dialect.name != "sqlite":
+                query = query.with_for_update()
+        except Exception:
+            pass
+
+        # Cartas restantes en mazo (Deck no descartado)
+        remaining = game_service.remaining_cards(game_id_int)
+
+        # Si quedan 1 o menos, finalizar partida y anunciar ganadores
+        if remaining-1 <= 1:
+            game = db.query(Game).filter(Game.game_id == game_id_int).first()
+            if game:
+                game.state = "finished"
+                db.commit()
+
+                murderer_player = (
+                    db.query(Player)
+                    .filter(Player.game_id == game_id_int, Player.murderer.is_(True))
+                    .first()
+                )
+                accomplice_player = (
+                    db.query(Player)
+                    .filter(Player.game_id == game_id_int, Player.accomplice.is_(True))
+                    .first()
+                )
+
+                end_payload = {
+                    "titulo": "partida_termino",
+                    "datos": {
+                        "game_id": game_id_int,
+                        "state": game.state,
+                        "winner_murderer": murderer_player.player_id if murderer_player else None,
+                        "winner_accomplice": accomplice_player.player_id if accomplice_player else None
+                    }
+                }
+                await manager.broadcast(jsonable_encoder(end_payload), str(game_id_int))
+
+                return {
+                    "game_id": game_id_int,
+                    "state": game.state,
+                    "winner_murderer": murderer_player and murderer_player.player_id,
+                    "winner_accomplice": accomplice_player and accomplice_player.player_id,
+                }
+                
+        rows = query.all()
+        
+        # Asignar al jugador y sacar del mazo
+        for deck_row, card in rows:
+            card.player_id = player_id_int
+            deck_row.discarded = True
+        db.flush()
+
+        # Mano completa del jugador (no descartadas)
+        hand_cards = db.query(Card).filter(
             Card.game_id == game_id_int,
-            Card.player_id.is_(None),
+            Card.player_id == player_id_int,
             Card.discarded.is_(False)
         ).all()
 
-        murderer_escapes = [c for c in regular_cards if c.card_type == "murderer_escapes"]
-        other_cards = [c for c in regular_cards if c.card_type != "murderer_escapes"]
-        ordered_cards = other_cards + murderer_escapes
-
-        REGULAR_CARDS[game_id_int] = [
-            CardBase.model_validate(c, from_attributes=True)
-            for c in ordered_cards
+        new_player_hand_payload = [
+            {
+                "card_id": c.card_id,
+                "game_id": c.game_id,
+                "player_id": c.player_id,
+                "card_type": c.card_type,
+                "description": c.description,
+                "discarded": c.discarded
+            } for c in hand_cards
         ]
-        deck = REGULAR_CARDS[game_id_int]
 
-    if not deck:
-        raise HTTPException(status_code=400, detail="No quedan cartas para robar")
-
-    # Ajustar si el mazo tiene menos cartas de las que necesita
-    take_n = min(amount, len(deck))
-    
-    # Tomar y remover del mazo
-    stolen_cards = deck[:take_n]
-    REGULAR_CARDS[game_id_int] = deck[take_n:]
-    # Tomar las primeras 'amount' cartas del mazo regular
-    #stolen_cards = REGULAR_CARDS[game_id_int][:amount]
-    # Eliminar esas cartas del mazo regular
-    #REGULAR_CARDS[game_id_int] = REGULAR_CARDS[game_id_int][amount:]
-    
-    
-    if len(REGULAR_CARDS[game_id_int]) <= 1:
-        # Cambiar el estado de la partida a "finished"
-        game = db.query(Game).filter(Game.game_id == game_id_int).first()
-        if game:
-            game.state = "finished"
-            db.commit()
-            # Buscar el jugador asesino
-            murderer_player = db.query(Player).filter(
-                Player.game_id == game_id_int,
-                Player.murderer == True
-            ).first()
-
-            # Buscar el jugador cómplice (puede ser None)
-            accomplice_player = db.query(Player).filter(
-                Player.game_id == game_id_int,
-                Player.accomplice == True
-            ).first()
-
-            await manager.broadcast({
-                "titulo": "partida_termino",
-                "datos": {
-                    "game_id": game_id_int,
-                    "state": game.state,
-                    "winner_murderer": murderer_player.player_id,
-                    "winner_accomplice": accomplice_player.player_id if accomplice_player else None
-                }
-            }, str(game_id_int))
-            
-            return {
+        ws_payload = {
+            "titulo": "jugador_repone",
+            "datos": {
                 "game_id": game_id_int,
-                "state": game.state,
-                "winner_murderer": murderer_player.player_id,
-                "winner_accomplice": accomplice_player.player_id if accomplice_player else None
+                "player_id": player_id_int,
+                "new_player_hand": new_player_hand_payload,
+                "remaining": remaining
             }
-    
-    # Actualizar la base de datos para asignar las cartas robadas al jugador
-    stolen_cards_db = game_service.steal_cards(game_id_int, player_id_int, stolen_cards)
-    remaining = game_service.remaining_cards(game_id_int)
+        }
+        await manager.broadcast(jsonable_encoder(ws_payload), str(game_id_int))
 
-    new_player_hand = [CardBase.model_validate(c, from_attributes=True) for c in stolen_cards_db]
-    
-    # Convertir a tipos JSON-serializables
-    regular_cards_payload = [c.model_dump() for c in REGULAR_CARDS[game_id_int]]
-    new_player_hand_payload = [c.model_dump() for c in new_player_hand]
-
-    await manager.broadcast({
-        "titulo": "jugador_repone",
-        "datos": {
+        db.commit()
+        return {
             "game_id": game_id_int,
             "player_id": player_id_int,
-            "regular_cards": regular_cards_payload,
             "new_player_hand": new_player_hand_payload,
             "remaining": remaining
         }
-    }, str(game_id_int))
 
-    return {
-        "game_id": game_id_int,
-        "player_id": player_id_int,
-        "regular_cards": regular_cards_payload,
-        "new_player_hand": new_player_hand_payload,
-        "remaining": remaining
-    }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al robar cartas: {str(e)}")
 
 # Funciones auxiliares
 def create_secrets_for_game(game_id: int, db) -> None:
@@ -652,7 +684,8 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"3"
+                description=f"3",
+                revealed=False
             ))
     
     player_count = db.query(Player).filter(Player.game_id == game_id).count()
@@ -662,7 +695,8 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"6"
+                description=f"6",
+                revealed=False
             ))
     elif player_count == 3:
         for i in range(8):
@@ -670,7 +704,8 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"6"
+                description=f"6",
+                revealed=False
             ))
     elif player_count == 4:
         for i in range(11):
@@ -678,7 +713,8 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"6"
+                description=f"6",
+                revealed=False
             ))
     elif player_count == 5:
         for i in range(13):
@@ -686,13 +722,15 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"6"
+                description=f"6",
+                revealed=False
             ))
         secrets.append(Secret(
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"4"
+                description=f"4",
+                revealed=False
             ))
     else:
         for i in range(16):
@@ -700,13 +738,15 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"6"
+                description=f"6",
+                revealed=False
             ))
         secrets.append(Secret(
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"4"
+                description=f"4",
+                revealed=False
             ))
         
     db.add_all(secrets)
