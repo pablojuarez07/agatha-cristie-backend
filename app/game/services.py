@@ -1,5 +1,6 @@
 from typing import List, Optional
 from app.models import Game, Card, Secret, Player
+from app.schemas import CardBase
 from app.player.services import PlayerService
 from sqlalchemy import select, func, update
 
@@ -172,6 +173,57 @@ class GameService:
 
         self._db.commit()
         return assigned_secrets
+
+    def steal_cards(
+        self,
+        partida_id: int,
+        jugador_id: int,
+        stolen_cards: list[CardBase]) -> list[Card]:
+        """
+        Asigna las cartas (por card_id) al jugador y retorna TODA su mano actual.
+        """
+        if not stolen_cards:
+            return []
+
+        # Evitar IDs duplicados
+        card_ids = list({c.card_id for c in stolen_cards})
+
+        # Traer cartas disponibles de esa partida
+        db_cards = (
+            self._db.execute(
+                select(Card).where(
+                    Card.game_id == partida_id,
+                    Card.card_id.in_(card_ids),
+                    Card.discarded.is_(False),
+                    Card.player_id.is_(None)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        # Asignar al jugador
+        for card in db_cards:
+            card.player_id = jugador_id
+
+        # Asegura visibilidad de cambios en la siguiente query
+        self._db.flush()
+
+        # Devolver la mano completa del jugador (no descartadas)
+        hand = (
+            self._db.execute(
+                select(Card).where(
+                    Card.game_id == partida_id,
+                    Card.player_id == jugador_id,
+                    Card.discarded.is_(False)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        self._db.commit()
+        return hand
 
     def remaining_cards(self, partida_id: int) -> int:
         """Devuelve cuántas cartas quedan en el mazo sin repartir y no descartadas."""
