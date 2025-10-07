@@ -415,7 +415,7 @@ async def init_game_logic(game_id: int, db) -> Dict:
                 Deck(
                     game_id=game_id,
                     card_id=card.card_id,
-                    position=pos,
+                    position_regular=pos,
                     discarded=False
                 )
                 for card, pos in zip(others, posiciones_otros)
@@ -427,7 +427,7 @@ async def init_game_logic(game_id: int, db) -> Dict:
                     Deck(
                         game_id=game_id,
                         card_id=escape_card.card_id,
-                        position=total,
+                        position_regular=total,
                         discarded=False
                     )
                 )
@@ -574,7 +574,7 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
                 Card.discarded.is_(False),
                 Card.card_type != "murderer_escapes"
             )
-            .order_by(Deck.position.asc())
+            .order_by(Deck.position_regular.asc())
             .limit(amount)
         )
 
@@ -629,7 +629,8 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
         # Asignar al jugador y sacar del mazo
         for deck_row, card in rows:
             card.player_id = player_id_int
-            deck_row.discarded = True
+            deck_row.taken = True
+            deck_row.position_regular = None
         db.flush()
 
         # Mano completa del jugador (no descartadas)

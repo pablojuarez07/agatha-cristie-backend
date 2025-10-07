@@ -130,7 +130,7 @@ def init_deck(db_session, partida_id: str):
         return
     posiciones = list(range(1, len(avail) + 1))
     random.shuffle(posiciones)
-    rows = [Deck(game_id=game_id, card_id=c.card_id, position=p, discarded=False)
+    rows = [Deck(game_id=game_id, card_id=c.card_id, position_regular=p, discarded=False)
             for c, p in zip(avail, posiciones)]
     db_session.add_all(rows)
     db_session.commit()
