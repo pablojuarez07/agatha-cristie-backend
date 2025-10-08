@@ -67,7 +67,15 @@ async def iniciar_partida(game_id: int, db: Session = Depends(get_db)):
 @router.put("/descartar", response_model=dict)
 async def descartar_cartas(discard_request: DiscardRequest, db: db_dependency):
     """Descartar cartas de la mano de un jugador"""
-    return discard_cards_logic(discard_request.model_dump(), db)
+    try:
+        return await discard_cards_logic(discard_request.model_dump(), db)
+    except HTTPException:
+        raise  # Re-lanza las HTTPExceptions que ya manejamos
+    except Exception as e:
+        # Captura cualquier otra excepción y la convierte en 500
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}")
 
 @router.put("/pasar_turno/{game_id}", response_model=dict, status_code=status.HTTP_200_OK)
 async def pasar_turno(game_id: int, db: Session = Depends(get_db)):
@@ -77,39 +85,4 @@ async def pasar_turno(game_id: int, db: Session = Depends(get_db)):
 @router.put("/robar/{game_id}/{player_id}", response_model=dict, status_code=status.HTTP_201_CREATED)
 async def robar(game_id: str, player_id: str, db=Depends(get_db)) -> dict:
     """Robar cartas"""
-
-    # vemos si hay conexiones en esa aprtida
-    has_connections = any(g == game_id for g, w, ws in manager.connections)
-    if not has_connections:
-        raise HTTPException(status_code=404, detail=f"No hay conexiones activas para la partida {game_id}")
-    
-    game_service = GameService(db)
-    player_service = PlayerService(db)
-
-    game_id_int = int(game_id)
-    player_id_int = int(player_id)
-    
-    # WARNING: este valor tiene que ser un  valor constante definido
-    # lo dejo que sea negativo por algun error para identificar
-
-    all_cards = db.query(Card).filter(Card.game_id == game_id_int).all()
-    
-    amount = 6 - player_service.player_hand_count(game_id_int, player_id_int)
-     
-    stolen_cards = game_service.give_normal_card(game_id_int, player_id_int, amount)
-    remaining = game_service.remaining_cards(game_id_int)
-
-    stolen_cards_list = [CardBase.from_orm(c) for c in stolen_cards]
-
-    payload = StolenDTO(message = "robar_cartas",
-                        game_id = game_id,
-                        player_id = player_id,
-                        stolen_cards = stolen_cards_list,
-                        remaining = remaining
-                        )
-        
-    payload_json = payload.json()
-    
-    await manager.broadcast(payload_json, game_id)
-     
-    return payload.model_dump()
+    return await robar_logic(game_id, player_id, db)

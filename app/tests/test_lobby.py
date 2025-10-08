@@ -31,7 +31,6 @@ def mock_db():
 class TestLobbyEndpoint:
     """Tests para el endpoint /partida/{game_id}/lobby"""
     
-    # ✅ TEST 1: Caso exitoso - lobby con jugadores
     def test_get_lobby_exitoso(self, client):
         # Datos mock de respuesta esperada
         mock_response = {
@@ -65,7 +64,6 @@ class TestLobbyEndpoint:
             assert len(data["players"]) == 3
             assert data["players"][0]["is_host"] == True
 
-    # ✅ TEST 2: Partida no existe
     def test_get_lobby_partida_no_existe(self, client):
         with patch("app.api.rest.endpoints.get_lobby_logic") as mock_logic:
             mock_logic.side_effect = HTTPException(
@@ -77,7 +75,6 @@ class TestLobbyEndpoint:
             assert response.status_code == 404
             assert "Partida no encontrada" in response.text
 
-    # ✅ TEST 3: Error interno del servidor
     def test_get_lobby_error_interno(self, client):
         with patch("app.api.rest.endpoints.get_lobby_logic") as mock_logic:
             mock_logic.side_effect = Exception("Error de base de datos")
@@ -86,7 +83,6 @@ class TestLobbyEndpoint:
             assert response.status_code == 500
             assert "Error interno" in response.text
 
-    # ✅ TEST 4: Lobby vacío (sin jugadores)
     def test_get_lobby_vacio(self, client):
         mock_response = {
             "game_id": 2,
@@ -110,7 +106,6 @@ class TestLobbyEndpoint:
 class TestLobbyLogicUnit:
     """Tests unitarios para la función get_lobby_logic"""
     
-    # ✅ TEST 1: Lógica exitosa con jugadores
     def test_get_lobby_logic_exitosa(self, mock_db):
         # Mock de la partida
         mock_game = MagicMock()
@@ -162,7 +157,6 @@ class TestLobbyLogicUnit:
         assert players[1]["is_host"] == False
         assert players[2]["is_host"] == False
 
-    # ✅ TEST 2: Partida no encontrada
     def test_get_lobby_logic_partida_no_existe(self, mock_db):
         # Configurar mock para que no encuentre la partida
         mock_db.query.return_value.filter.return_value.first.return_value = None
@@ -174,7 +168,6 @@ class TestLobbyLogicUnit:
         assert exc_info.value.status_code == 404
         assert "Partida no encontrada" in exc_info.value.detail
 
-    # ✅ TEST 3: Lobby sin host
     def test_get_lobby_logic_sin_host(self, mock_db):
         # Mock de partida sin host
         mock_game = MagicMock()
@@ -197,7 +190,6 @@ class TestLobbyLogicUnit:
         assert result["host_id"] is None
         assert result["players"][0]["is_host"] == False
 
-    # ✅ TEST 4: Lobby vacío (sin jugadores)
     def test_get_lobby_logic_sin_jugadores(self, mock_db):
         mock_game = MagicMock()
         mock_game.game_id = 1
@@ -215,7 +207,6 @@ class TestLobbyLogicUnit:
         assert result["players"] == []
         assert result["host_id"] is None
 
-    # ✅ TEST 5: Error en la base de datos
     def test_get_lobby_logic_error_db(self, mock_db):
         # Simular error en la base de datos
         mock_db.query.side_effect = Exception("Error de conexión")

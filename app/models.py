@@ -29,6 +29,7 @@ class Card(Base):
     
     player = relationship("Player", back_populates="cards")
     game = relationship("Game", back_populates="cards", foreign_keys=[game_id])
+    deck_entry = relationship("Deck", back_populates="card", uselist=False)
 
 class Secret(Base):
     __tablename__ = "secrets"
@@ -38,9 +39,24 @@ class Secret(Base):
     player_id = Column(Integer, ForeignKey("player.player_id"), nullable=True) 
     card_type = Column(String(50), nullable=False)
     description = Column(String(50), nullable=False)
+    revealed =  Column(Boolean, nullable=False, default=False)
     
     player = relationship("Player", back_populates="secrets")
     game = relationship("Game", back_populates="secrets", foreign_keys=[game_id])
+    
+class Deck(Base):
+    __tablename__ = "deck"
+
+    deck_id = Column(Integer, primary_key=True, index=True)
+    game_id = Column(Integer, ForeignKey("game.game_id"), nullable=False)
+    card_id = Column(Integer, ForeignKey("cards.card_id"), nullable=False)
+    position_regular = Column(Integer, nullable=True)
+    position_discard = Column(Integer, nullable=True)
+    discarded =  Column(Boolean, nullable=False, default=False)
+    taken =  Column(Boolean, nullable=False, default=False)
+    
+    game = relationship("Game", back_populates="deck", foreign_keys=[game_id])
+    card = relationship("Card", back_populates="deck_entry", foreign_keys=[card_id])
 
 class Game(Base):
     __tablename__ = "game"
@@ -56,3 +72,4 @@ class Game(Base):
     cards = relationship("Card", back_populates="game", foreign_keys=[Card.game_id])
     secrets = relationship("Secret", back_populates="game", foreign_keys=[Secret.game_id])
     host = relationship("Player", foreign_keys=[host_id])
+    deck = relationship("Deck", back_populates="game", cascade="all, delete-orphan")

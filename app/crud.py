@@ -1,11 +1,14 @@
 from typing import List, Dict
 from urllib import request
 from fastapi import HTTPException, status
-from app.models import Game, Player, Card, Secret
+from app.models import Game, Player, Card, Secret, Deck
+from fastapi.encoders import jsonable_encoder
 from fastapi import HTTPException, status
 from app.api.websocket.endpoints import manager
+from app.schemas import *
 from app.game.services import GameService
 from app.player.services import PlayerService
+from app.schemas import *
 from datetime import date
 import random
 
@@ -37,6 +40,7 @@ def get_all_games_logic(db) -> List[Dict]:
     finally:
         db.close()
    
+
 def get_game_started_logic(game_id: int, db) -> Dict:
     """Obtener información detallada de una partida iniciada"""
     try:
@@ -135,6 +139,7 @@ def get_game_started_logic(game_id: int, db) -> Dict:
             "murderer_player_id": murderer.player_id if murderer else None,
             "accomplice_player_id": accomplice.player_id if accomplice else None,
             "total_players": len(players),
+            "discarded_cards": [],
             "players": players_info,
             "remaining_cards": remaining_cards
         }
@@ -328,6 +333,7 @@ async def join_game_logic(game_id, player, ws_id, db) -> Dict:
             detail=f"Error al unirse a la partida: {str(e)}"
         )
         
+
 async def init_game_logic(game_id: int, db) -> Dict:
     """Iniciar una partida existente"""
     try:
@@ -386,6 +392,52 @@ async def init_game_logic(game_id: int, db) -> Dict:
         # repartir 6 cartas a cada jugador
         deal_cards_logic(game_id, db)
         
+        # Obtener todas las cartas regulares que no están en mano ni descartadas
+        regular_cards = db.query(Card).filter(
+            Card.game_id == game_id,
+            Card.player_id.is_(None),
+            Card.discarded.is_(False)
+        ).all()
+        
+        # Construir mazo en tabla Deck con orden aleatorio único
+        # Limpia cualquier mazo previo del mismo game (idempotente)
+        db.query(Deck).filter(Deck.game_id == game_id).delete(synchronize_session=False)
+
+        total = len(regular_cards)
+        if total > 0:
+            # Separar la única 'murderer_escapes' para ubicarla al final
+            escape_card = next((c for c in regular_cards if c.card_type == "murderer_escapes"), None)
+            others = [c for c in regular_cards if c is not escape_card]
+
+            # Posiciones para las demás: 1..len(others), barajadas
+            posiciones_otros = list(range(1, len(others) + 1))
+            random.shuffle(posiciones_otros)
+
+            deck_rows = [
+                Deck(
+                    game_id=game_id,
+                    card_id=card.card_id,
+                    position_regular=pos,
+                    discarded=False
+                )
+                for card, pos in zip(others, posiciones_otros)
+            ]
+
+            # Poner 'murderer_escapes' última (position = total)
+            if escape_card:
+                deck_rows.append(
+                    Deck(
+                        game_id=game_id,
+                        card_id=escape_card.card_id,
+                        position_regular=total,
+                        discarded=False
+                    )
+                )
+
+            db.add_all(deck_rows)
+            db.commit()
+
+        
         # mandar por ws a la lista de partidas que la partida ha comenzado
         await manager.broadcast({
             "titulo": "partida_empieza",
@@ -412,9 +464,21 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
         # Obtener todas las cartas del jugador que no están descartadas
         player_cards = db.query(Card).filter(
             Card.player_id == player_id,
-            Card.partida_id == game_id,
+            Card.game_id == game_id,
             Card.discarded == False
         ).all()
+        
+        discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None)
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+        )
         
         return {
             "player_id": player_id,
@@ -422,9 +486,22 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
             "hand": [
                 {
                     "card_id": card.card_id,
+                    "game_id": card.game_id,
+                    "player_id": card.player_id,
                     "card_type": card.card_type,
-                    "description": card.description
+                    "description": card.description,
+                    "discarded": card.discarded
                 } for card in player_cards
+            ],
+            "discarded_cards": [
+                {
+                    "card_id": card.card_id,
+                    "game_id": card.game_id,
+                    "player_id": card.player_id,
+                    "card_type": card.card_type,
+                    "description": card.description,
+                    "discarded": card.discarded
+                } for card in discarded_cards
             ]
         }
     except Exception as e:
@@ -433,62 +510,110 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
             detail=f"Error al obtener la mano del jugador: {str(e)}"
         )
 
-def discard_cards_logic(discard_data: Dict, db) -> Dict:
-    """Descartar cartas de la mano de un jugador"""
+async def discard_cards_logic(discard_data: Dict, db) -> Dict:
+    """Descartar cartas de la mano de un jugador y registrar el descarte en Deck"""
     try:
         player_id = discard_data["player_id"]
         game_id = discard_data["game_id"]
         card_ids = discard_data["card_ids"]
-        
+
         # Verificar que el jugador existe
         player = db.query(Player).filter(
             Player.player_id == player_id,
-            Player.partida_id == game_id
+            Player.game_id == game_id
         ).first()
-        
         if not player:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Jugador no encontrado"
             )
-        
+
         # Verificar que las cartas pertenecen al jugador y no están descartadas
         valid_cards = db.query(Card).filter(
             Card.card_id.in_(card_ids),
             Card.player_id == player_id,
-            Card.partida_id == game_id,
+            Card.game_id == game_id,
             Card.discarded == False
         ).all()
-        
         if len(valid_cards) != len(card_ids):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Algunas cartas no son válidas para descartar"
             )
-        
+
         # Marcar las cartas como descartadas
-        discarded_cards_info = []
         for card in valid_cards:
             card.discarded = True
-            discarded_cards_info.append({
-                "card_id": card.card_id,
-                "card_type": card.card_type,
-                "description": card.description
-            })
-        
+            card.player_id = None  # Quitar de la mano del jugador
+
+        # Guardar los descartes en Deck (antes del commit)
+        # Buscar la siguiente posición libre en Deck para descartes
+        max_pos = db.query(Deck.position_discard).filter(
+            Deck.game_id == game_id
+        ).order_by(Deck.position_discard.desc()).first()
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        for card in valid_cards:
+            # Crear entrada en Deck para el descarte
+            deck_entry = Deck(
+                game_id=game_id,
+                card_id=card.card_id,
+                position_regular=None,  # Ignorado
+                position_discard=next_pos,
+                discarded=True
+            )
+            db.add(deck_entry)
+            next_pos += 1
+
         db.commit()
-        
+
         # Obtener la mano actualizada del jugador
         updated_hand = get_player_hand_logic(player_id, game_id, db)
-        
+
+        # Obtener todas las cartas descartadas del jugador desde la base de datos
+        discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None)
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+        )
+
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "player_id": card.player_id,
+                "card_type": card.card_type,
+                "description": card.description,
+                "discarded": card.discarded
+            }
+            for card in discarded_cards
+        ]
+
+        await manager.broadcast({
+            "titulo": "jugador_descarta",
+            "datos": {
+                "player_id": player_id,
+                "game_id": game_id,
+                "discarded_cards": discarded_cards_serializable,
+                "remaining_hand": updated_hand["hand"],
+                "message": f"Se descartaron {len(discarded_cards_serializable)} cartas correctamente"
+            }
+        }, str(game_id))
+
         return {
             "player_id": player_id,
             "game_id": game_id,
-            "discarded_cards": discarded_cards_info,
+            "discarded_cards": discarded_cards_serializable,
             "remaining_hand": updated_hand["hand"],
-            "message": f"Se descartaron {len(discarded_cards_info)} cartas correctamente"
+            "message": f"Se descartaron {len(discarded_cards_serializable)} cartas correctamente"
         }
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -537,6 +662,135 @@ async def next_turn_logic(game_id: int, db) -> Dict:
         "game_id": game_id,
         "new_turn_player_id": next_player_id
     }
+        
+async def robar_logic(game_id: str, player_id: str, db) -> dict:
+    """Robar carta(s) desde el mazo persistido en Deck"""
+    try:
+        game_service = GameService(db)
+        player_service = PlayerService(db)
+
+        game_id_int = int(game_id)
+        player_id_int = int(player_id)
+
+        # Cuántas necesita para llegar a HAND_SIZE
+        amount = 6 - player_service.player_hand_count(game_id_int, player_id_int)
+        if amount <= 0:
+            raise HTTPException(status_code=400, detail="No puedes robar cartas si ya tienes 6 o más cartas en la mano")
+
+        # Query base
+    
+        query = (
+            db.query(Deck, Card)
+            .join(Card, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id_int,
+                Deck.discarded.is_(False),
+                Card.game_id == game_id_int,
+                Card.player_id.is_(None),
+                Card.discarded.is_(False),
+                Card.card_type != "murderer_escapes"
+            )
+            .order_by(Deck.position_regular.asc())
+            .limit(amount)
+        )
+
+        # Evitar FOR UPDATE en SQLite
+        try:
+            if db.bind and db.bind.dialect.name != "sqlite":
+                query = query.with_for_update()
+        except Exception:
+            pass
+
+        # Cartas restantes en mazo (Deck no descartado)
+        remaining = game_service.remaining_cards(game_id_int)
+
+        # Si quedan 1 o menos, finalizar partida y anunciar ganadores
+        if remaining-1 <= 1:
+            game = db.query(Game).filter(Game.game_id == game_id_int).first()
+            if game:
+                game.state = "finished"
+                db.commit()
+
+                murderer_player = (
+                    db.query(Player)
+                    .filter(Player.game_id == game_id_int, Player.murderer.is_(True))
+                    .first()
+                )
+                accomplice_player = (
+                    db.query(Player)
+                    .filter(Player.game_id == game_id_int, Player.accomplice.is_(True))
+                    .first()
+                )
+
+                end_payload = {
+                    "titulo": "partida_termino",
+                    "datos": {
+                        "game_id": game_id_int,
+                        "state": game.state,
+                        "winner_murderer": murderer_player.player_id if murderer_player else None,
+                        "winner_accomplice": accomplice_player.player_id if accomplice_player else None
+                    }
+                }
+                await manager.broadcast(jsonable_encoder(end_payload), str(game_id_int))
+
+                return {
+                    "game_id": game_id_int,
+                    "state": game.state,
+                    "winner_murderer": murderer_player and murderer_player.player_id,
+                    "winner_accomplice": accomplice_player and accomplice_player.player_id,
+                }
+                
+        rows = query.all()
+        
+        # Asignar al jugador y sacar del mazo
+        for deck_row, card in rows:
+            card.player_id = player_id_int
+            deck_row.taken = True
+            deck_row.position_regular = None
+        db.flush()
+
+        # Mano completa del jugador (no descartadas)
+        hand_cards = db.query(Card).filter(
+            Card.game_id == game_id_int,
+            Card.player_id == player_id_int,
+            Card.discarded.is_(False)
+        ).all()
+
+        new_player_hand_payload = [
+            {
+                "card_id": c.card_id,
+                "game_id": c.game_id,
+                "player_id": c.player_id,
+                "card_type": c.card_type,
+                "description": c.description,
+                "discarded": c.discarded
+            } for c in hand_cards
+        ]
+
+        ws_payload = {
+            "titulo": "jugador_repone",
+            "datos": {
+                "game_id": game_id_int,
+                "player_id": player_id_int,
+                "new_player_hand": new_player_hand_payload,
+                "remaining": remaining
+            }
+        }
+        await manager.broadcast(jsonable_encoder(ws_payload), str(game_id_int))
+
+        db.commit()
+        return {
+            "game_id": game_id_int,
+            "player_id": player_id_int,
+            "new_player_hand": new_player_hand_payload,
+            "remaining": remaining
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al robar cartas: {str(e)}")
 
 # Funciones auxiliares
 def create_secrets_for_game(game_id: int, db) -> None:
@@ -547,7 +801,8 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"3"
+                description=f"3",
+                revealed=False
             ))
     
     player_count = db.query(Player).filter(Player.game_id == game_id).count()
@@ -557,7 +812,8 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"6"
+                description=f"6",
+                revealed=False
             ))
     elif player_count == 3:
         for i in range(8):
@@ -565,7 +821,8 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"6"
+                description=f"6",
+                revealed=False
             ))
     elif player_count == 4:
         for i in range(11):
@@ -573,7 +830,8 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"6"
+                description=f"6",
+                revealed=False
             ))
     elif player_count == 5:
         for i in range(13):
@@ -581,13 +839,15 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"6"
+                description=f"6",
+                revealed=False
             ))
         secrets.append(Secret(
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"4"
+                description=f"4",
+                revealed=False
             ))
     else:
         for i in range(16):
@@ -595,13 +855,15 @@ def create_secrets_for_game(game_id: int, db) -> None:
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"6"
+                description=f"6",
+                revealed=False
             ))
         secrets.append(Secret(
                 game_id=game_id,
                 player_id=None,
                 card_type="Secreto",
-                description=f"4"
+                description=f"4",
+                revealed=False
             ))
         
     db.add_all(secrets)
