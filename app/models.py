@@ -73,3 +73,14 @@ class Game(Base):
     secrets = relationship("Secret", back_populates="game", foreign_keys=[Secret.game_id])
     host = relationship("Player", foreign_keys=[host_id])
     deck = relationship("Deck", back_populates="game", cascade="all, delete-orphan")
+
+class Turn(Base):
+    __tablename__ = "turn"
+
+    turn_id = Column(Integer, primary_key=True, index=True)
+    game_id = Column(Integer, ForeignKey("game.game_id"), nullable=False)
+    player_id = Column(Integer, ForeignKey("player.player_id"), nullable=False)
+    turn_number = Column(Integer, nullable=False)
+    
+    game = relationship("Game", foreign_keys=[game_id])
+    player = relationship("Player", foreign_keys=[player_id])
