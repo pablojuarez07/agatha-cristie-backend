@@ -13,7 +13,6 @@ from datetime import date
 import random
 
 HAND_SIZE = 5
-TURN_ORDER: dict[int, list[int]] = {}
 
 def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
@@ -128,7 +127,33 @@ def get_game_started_logic(game_id: int, db) -> Dict:
         # Encontrar asesino y cómplice
         murderer = next((p for p in players if p.murderer), None)
         accomplice = next((p for p in players if p.accomplice), None)
-        
+
+        # Leer draft ya creado (si existe) y devolverlo al front
+        draft_cards: list[dict] = []
+        try:
+            draft_rows = (
+                db.query(Deck, Card)
+                .join(Card, Card.card_id == Deck.card_id)
+                .filter(
+                    Deck.game_id == game_id,
+                    Deck.draft.is_(True),
+                    Deck.position_draft.isnot(None),
+                    Deck.discarded.is_(False)
+                )
+                .order_by(Deck.position_draft.asc())
+                .all()
+            )
+            draft_cards = [
+                {
+                    "card_id": c.card_id,
+                    "description": c.description,
+                    "card_type": c.card_type
+                }
+                for d, c in draft_rows
+            ]
+        except Exception:
+            draft_cards = []
+
         return {
             "game_id": game.game_id,
             "state": game.state,
@@ -140,7 +165,8 @@ def get_game_started_logic(game_id: int, db) -> Dict:
             "total_players": len(players),
             "discarded_cards": [],
             "players": players_info,
-            "remaining_cards": remaining_cards
+            "remaining_cards": remaining_cards,
+            "draft_cards": draft_cards  # <= agregado
         }
         
     except HTTPException:
@@ -443,7 +469,29 @@ async def init_game_logic(game_id: int, db) -> Dict:
             db.add_all(deck_rows)
             db.commit()
 
-        
+            # === Crear draft: tomar primeras 3 por position_regular y marcarlas en draft ===
+            draft_rows = (
+                db.query(Deck, Card)
+                .join(Card, Card.card_id == Deck.card_id)
+                .filter(
+                    Deck.game_id == game_id,
+                    Deck.discarded.is_(False),
+                    Deck.taken.is_(False),
+                    Deck.position_regular.isnot(None)
+                )
+                .order_by(Deck.position_regular.asc())
+                .limit(3)
+                .all()
+            )
+            for idx, (d, _) in enumerate(draft_rows, start=1):
+                d.draft = True
+                d.position_draft = idx
+                d.position_regular = None
+                d.discarded = False
+                d.taken = False
+            if draft_rows:
+                db.commit()
+
         # mandar por ws a la lista de partidas que la partida ha comenzado
         await manager.broadcast({
             "titulo": "partida_empieza",
