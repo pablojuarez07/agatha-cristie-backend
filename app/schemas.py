@@ -137,3 +137,17 @@ class GameStartedResponse(BaseModel):
     total_players: int
     players: List[PlayerGameInfo]
     remaining_cards: int = 0
+
+# En app/schemas.py - Agregar al final
+
+class PlayCardRequest(BaseModel):
+    player_id: int
+    game_id: int
+    card_id: int
+
+class PlayCardResponse(BaseModel):
+    message: str
+    event_executed: str
+    game_id: int
+    player_id: int
+    additional_data: Optional[dict] = None
