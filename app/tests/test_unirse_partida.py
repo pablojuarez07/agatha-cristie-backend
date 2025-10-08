@@ -9,7 +9,6 @@ from app.database import get_db
 from fastapi import HTTPException, status
 from datetime import date
 
-# ✅ CORREGIDO: Configurar pytest-asyncio correctamente
 pytest_plugins = ('pytest_asyncio',)
 
 @pytest.fixture
@@ -32,11 +31,9 @@ def sample_player_data():
 class TestJoinGameLogic:
     """Tests para la función join_game_logic"""
     
-    # ✅ CORREGIDO: Usar el mark correctamente
     @pytest.mark.asyncio
     async def test_join_game_logic_exitosa(self):
         """Test caso exitoso: unirse a una partida existente"""
-        # ✅ CORREGIDO: Mockear todo ANTES de importar
         with patch('app.crud.Player') as MockPlayer, \
              patch('app.crud.manager') as MockManager:
             

@@ -67,7 +67,15 @@ async def iniciar_partida(game_id: int, db: Session = Depends(get_db)):
 @router.put("/descartar", response_model=dict)
 async def descartar_cartas(discard_request: DiscardRequest, db: db_dependency):
     """Descartar cartas de la mano de un jugador"""
-    return discard_cards_logic(discard_request.model_dump(), db)
+    try:
+        return await discard_cards_logic(discard_request.model_dump(), db)
+    except HTTPException:
+        raise  # Re-lanza las HTTPExceptions que ya manejamos
+    except Exception as e:
+        # Captura cualquier otra excepción y la convierte en 500
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}")
 
 @router.put("/pasar_turno", response_model=dict, status_code=status.HTTP_200_OK)
 async def pasar_turno(game_id: int, player_id: int):
