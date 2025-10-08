@@ -25,7 +25,8 @@ class GameService:
                 .where(Card.game_id == partida_id,
                        Card.player_id.is_(None),
                        Card.discarded.is_not(True),
-                       Card.description != "2")
+                       Card.description != "2",
+                       Card.description != "16")
                 .order_by(func.random())
                 .limit(amount)
                 .subquery()
@@ -38,18 +39,32 @@ class GameService:
 
         for card in stolen_cards:
             card.player_id = jugador_id
+        
+        # Asignar una carta "not so fast" (description == "16") si hay disponible
+        not_so_fast_card = self._db.execute(
+            select(Card)
+            .where(
+                Card.game_id == partida_id,
+                Card.player_id.is_(None),
+                Card.discarded.is_not(True),
+                Card.description == "16"
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+
+        if not_so_fast_card:
+            not_so_fast_card.player_id = jugador_id
+            stolen_cards.append(not_so_fast_card)
 
         self._db.commit()
 
         return stolen_cards
-    
     
     def give_secrets(self, 
                     partida_id: int, 
                     jugador_id: int,
                     amount: int) -> Optional[Secret]:
         # sacar amount?
-        
         
         player_count = self._db.execute(
             select(func.count(Player.player_id))

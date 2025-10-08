@@ -9,11 +9,9 @@ from app.crud import *
 from app.schemas import *
 from app.game.services import *
 
-
 router = APIRouter()
 
 models.Base.metadata.create_all(bind=engine)
-
 
 db_dependency = Annotated[Session, Depends(get_db)]
 
@@ -77,10 +75,10 @@ async def descartar_cartas(discard_request: DiscardRequest, db: db_dependency):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error interno del servidor: {str(e)}")
 
-@router.put("/pasar_turno", response_model=dict, status_code=status.HTTP_200_OK)
-async def pasar_turno(game_id: int, player_id: int):
+@router.put("/pasar_turno/{game_id}", response_model=dict, status_code=status.HTTP_200_OK)
+async def pasar_turno(game_id: int, db: Session = Depends(get_db)):
     """Pasar turno"""
-    return {"ok": True}
+    return await next_turn_logic(game_id, db)
 
 @router.put("/robar/{game_id}/{player_id}", response_model=dict, status_code=status.HTTP_201_CREATED)
 async def robar(game_id: str, player_id: str, db=Depends(get_db)) -> dict:

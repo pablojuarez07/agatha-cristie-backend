@@ -1,7 +1,7 @@
 from typing import List, Dict
 from urllib import request
 from fastapi import HTTPException, status
-from app.models import Game, Player, Card, Secret, Deck
+from app.models import *
 from fastapi.encoders import jsonable_encoder
 from fastapi import HTTPException, status
 from app.api.websocket.endpoints import manager
@@ -12,7 +12,7 @@ from app.schemas import *
 from datetime import date
 import random
 
-HAND_SIZE = 6
+HAND_SIZE = 5
 TURN_ORDER: dict[int, list[int]] = {}
 
 def get_all_games_logic(db) -> List[Dict]:
@@ -133,6 +133,7 @@ def get_game_started_logic(game_id: int, db) -> Dict:
             "game_id": game.game_id,
             "state": game.state,
             "current_turn_player_id": game.turn_player_id,
+            "turn_order": get_turn_order(game.game_id, db),
             "host_id": game.host_id,
             "murderer_player_id": murderer.player_id if murderer else None,
             "accomplice_player_id": accomplice.player_id if accomplice else None,
@@ -366,7 +367,15 @@ async def init_game_logic(game_id: int, db) -> Dict:
         order = [p.player_id for p in players_sorted]
 
         # Guardar el jugador con el primer turno
-        TURN_ORDER[game_id] = order # Usarlo para saber el orden de turnos y para implementar el pasar turno
+        db.query(Turn).filter(Turn.game_id == game_id).delete(synchronize_session=False)
+        for idx, player_id in enumerate(order):
+            db.add(Turn(
+                game_id=game_id,
+                player_id=player_id,
+                turn_number=idx + 1  # Empieza en 1
+            ))
+        db.commit()
+
         db_game.state = "in_progress"
         db_game.turn_player_id = order[0]
         db.commit()
@@ -619,6 +628,46 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al descartar cartas: {str(e)}"
         )
+
+async def next_turn_logic(game_id: int, db) -> Dict:
+    """Pasa el turno al siguiente jugador según TURN_ORDER y devuelve el nuevo jugador con el turno"""
+    # Obtener el juego
+    game = db.query(Game).filter(Game.game_id == game_id).first()
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+    # Obtener el orden de turnos
+    turn_order = get_turn_order(game_id, db)
+    if not turn_order or len(turn_order) == 0:
+        raise HTTPException(status_code=400, detail="No hay orden de turnos definido para esta partida")
+
+    # Buscar el índice del jugador actual
+    try:
+        idx = turn_order.index(game.turn_player_id)
+    except ValueError:
+        idx = 0  # Si no está, empieza por el primero
+
+    # Calcular el siguiente jugador
+    next_idx = (idx + 1) % len(turn_order)
+    next_player_id = turn_order[next_idx]
+
+    # Actualizar el turno en la base de datos
+    game.turn_player_id = next_player_id
+    db.commit()
+
+    await manager.broadcast({
+        "titulo": "cambio_de_turno",
+        "datos": {
+            "game_id": game_id,
+            "new_turn_player_id": next_player_id
+        }
+    }, str(game_id))
+
+    # Devolver el nuevo jugador con el turno
+    return {
+        "game_id": game_id,
+        "new_turn_player_id": next_player_id
+    }
         
 async def robar_logic(game_id: str, player_id: str, db) -> dict:
     """Robar carta(s) desde el mazo persistido en Deck"""
@@ -1078,3 +1127,8 @@ def deal_cards_logic(game_id: int, db) -> None:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al repartir cartas: {str(e)}"
         )
+
+def get_turn_order(game_id: int, db) -> list[int]:
+    """Devuelve la lista de player_id en el orden de turnos para una partida"""
+    turn_rows = db.query(Turn).filter(Turn.game_id == game_id).order_by(Turn.turn_number.asc()).all()
+    return [row.player_id for row in turn_rows]
