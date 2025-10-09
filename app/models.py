@@ -52,8 +52,10 @@ class Deck(Base):
     card_id = Column(Integer, ForeignKey("cards.card_id"), nullable=False)
     position_regular = Column(Integer, nullable=True)
     position_discard = Column(Integer, nullable=True)
+    position_draft = Column(Integer, nullable=True)
     discarded =  Column(Boolean, nullable=False, default=False)
     taken =  Column(Boolean, nullable=False, default=False)
+    draft = Column(Boolean, nullable=False, default=False)
     
     game = relationship("Game", back_populates="deck", foreign_keys=[game_id])
     card = relationship("Card", back_populates="deck_entry", foreign_keys=[card_id])
