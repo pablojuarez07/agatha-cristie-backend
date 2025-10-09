@@ -846,6 +846,181 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al robar cartas: {str(e)}")
 
+async def play_card_logic(play_data: Dict, db) -> Dict:
+    """
+    Gestor de eventos para jugar cartas.
+    Determina qué acción tomar según la descripción de la carta.
+    """
+    try:
+        player_id = play_data["player_id"]
+        game_id = play_data["game_id"]
+        card_id = play_data["card_id"]
+
+        # Verificar que la carta existe y pertenece al jugador
+        card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.player_id == player_id,
+            Card.game_id == game_id,
+            Card.discarded == False
+        ).first()
+
+        if not card:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Carta no encontrada o no está en tu mano"
+            )
+
+        # Verificar que es el turno del jugador
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Partida no encontrada"
+            )
+
+        if game.turn_player_id != player_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No es tu turno"
+            )
+
+        # Gestor de eventos - Determinar qué función ejecutar según la descripción
+        event_handlers = {
+
+            # Event cards
+            "17": play_cards_off_the_table,
+            "18": play_another_victim,
+            "20": play_look_into_ashes,
+            "22": play_and_then_there_was_one_more,
+            "23": play_delay_murderer_escape,
+            "24": play_early_train_to_paddington,
+            
+        }
+
+        # Obtener el handler según la descripción
+        handler = event_handlers.get(card.description)
+        
+        if not handler:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Evento no encontrado para la carta con descripción: {card.description}"
+            )
+
+        # Ejecutar el evento específico
+        result = await handler(player_id, game_id, card_id, db)
+
+        # Marcar la carta como descartada después de jugarla
+        #card.discarded = True
+        #card.player_id = None
+        
+        # Registrar en Deck como descartada
+        max_pos = db.query(Deck.position_discard).filter(
+            Deck.game_id == game_id
+        ).order_by(Deck.position_discard.desc()).first()
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        deck_entry = Deck(
+            game_id=game_id,
+            card_id=card_id,
+            position_regular=None,
+            position_discard=next_pos,
+            discarded=True
+        )
+        db.add(deck_entry)
+        db.commit()
+
+        return {
+            "message": result.get("message", "Carta jugada exitosamente"),
+            "event_executed": result.get("event_name", handler.__name__),
+            "game_id": game_id,
+            "player_id": player_id,
+            "additional_data": result.get("additional_data", {})
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al jugar la carta: {str(e)}"
+        )
+
+# FUNCIONES PARA CADA EVENTO
+
+async def play_delay_murderer_escape(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
+
+    return {"event_name": "delay_murderer_escape", "message": "Delay Murderer Escape - Por implementar"}
+
+async def play_another_victim(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
+    return {"event_name": "another_victim", "message": "Another Victim - Por implementar"}
+
+async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
+    return {"event_name": "look_into_ashes", "message": "Look Into Ashes - Por implementar"}
+
+async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
+    return {"event_name": "and_then_there_was_one_more", "message": "And Then There Was One More - Por implementar"}
+
+async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
+    return {"event_name": "early_train_to_paddington", "message": "Early Train To Paddington - Por implementar"}
+
+async def play_cards_off_the_table(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
+    return {"event_name": "cards_off_the_table", "message": "Cards Off The Table - Por implementar"}
+
 # Funciones auxiliares
 def create_secrets_for_game(game_id: int, db) -> None:
     

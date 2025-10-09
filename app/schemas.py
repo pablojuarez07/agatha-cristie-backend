@@ -81,8 +81,6 @@ class LobbyResponse(BaseModel):
     host_id: Optional[int] = None
     players: List[LobbyPlayerInfo]
 
-# En lugar de crear PlayerGameInfo desde cero, podemos hacer:
-
 class PlayerGameInfo(PlayerBase):
     """Información extendida de un jugador en partida iniciada"""
     is_host: bool = False
@@ -115,3 +113,15 @@ class GameStartedResponse(BaseModel):
     players: List[PlayerGameInfo]
     remaining_cards: int = 0
     draft_cards: List[DraftCard] = None
+
+class PlayCardRequest(BaseModel):
+    player_id: int
+    game_id: int
+    card_id: int
+
+class PlayCardResponse(BaseModel):
+    message: str
+    event_executed: str
+    game_id: int
+    player_id: int
+    additional_data: Optional[dict] = None

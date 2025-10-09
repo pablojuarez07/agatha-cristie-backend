@@ -84,3 +84,20 @@ async def pasar_turno(game_id: int, db: Session = Depends(get_db)):
 async def robar(game_id: str, player_id: str, db=Depends(get_db)) -> dict:
     """Robar cartas"""
     return await robar_logic(game_id, player_id, db)
+
+@router.put("/jugar_carta", response_model=PlayCardResponse, status_code=status.HTTP_200_OK)
+async def jugar_carta(play_request: PlayCardRequest, db: db_dependency):
+    """
+    Jugar una carta de la mano del jugador.
+    El gestor de eventos determinará qué acción ejecutar según la descripción de la carta.
+    """
+    try:
+        return await play_card_logic(play_request.model_dump(), db)
+    except HTTPException:
+        raise  # Re-lanza las HTTPExceptions que ya manejamos
+    except Exception as e:
+        # Captura cualquier otra excepción y la convierte en 500
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}"
+        )
