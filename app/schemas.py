@@ -98,33 +98,10 @@ class PlayerGameInfo(PlayerBase):
     def is_accomplice(self) -> bool:
         return self.accomplice
 
-class GameStartedResponse(BaseModel):
-    """Respuesta para partida iniciada"""
-    game_id: int
-    state: str
-    current_turn_player_id: int
-    host_id: Optional[int] = None
-    murderer_player_id: Optional[int] = None
-    accomplice_player_id: Optional[int] = None
-    total_players: int
-    players: List[PlayerGameInfo]
-    remaining_cards: int = 0
-
-class PlayerGameInfo(PlayerBase):
-    """Información extendida de un jugador en partida iniciada"""
-    is_host: bool = False
-    hand_count: int = 0 # Cantidad de cartas en mano
-    hand_cards: List[CardBase] = []
-    hand_secrets: List[SecretBase] = []
-
-    # Podemos agregar propiedades computadas si quieres mantener la consistencia de nombres
-    @property
-    def is_murderer(self) -> bool:
-        return self.murderer
-
-    @property
-    def is_accomplice(self) -> bool:
-        return self.accomplice
+class DraftCard(BaseModel):
+    card_id: int
+    description: str
+    card_type: str
 
 class GameStartedResponse(BaseModel):
     """Respuesta para partida iniciada"""
@@ -137,3 +114,4 @@ class GameStartedResponse(BaseModel):
     total_players: int
     players: List[PlayerGameInfo]
     remaining_cards: int = 0
+    draft_cards: List[DraftCard] = None
