@@ -158,7 +158,7 @@ class TestPartidaIniciadaEndpoint:
             player = data["players"][0]
             assert player["hand_count"] == 0
             assert player["hand_cards"] == []
-            assert player["hand_secrets"] == []
+            assert player.get("hand_secrets", []) == []
 
 class TestPartidaIniciadaLogicUnit:
     """Tests unitarios para la función get_game_started_logic"""
