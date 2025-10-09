@@ -797,8 +797,6 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al robar cartas: {str(e)}")
 
-# En app/crud.py - Agregar al final del archivo
-
 async def play_card_logic(play_data: Dict, db) -> Dict:
     """
     Gestor de eventos para jugar cartas.
@@ -839,37 +837,15 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
 
         # Gestor de eventos - Determinar qué función ejecutar según la descripción
         event_handlers = {
-            # Detective cards
-            "14": play_harley_quin_wildcard,
-            "15": play_adriane_oliver,
-            "8": play_miss_marple,
-            "10": play_parker_pyne,
-            "12": play_tommy_beresford,
-            "11": play_lady_eileen_brent,
-            "13": play_tuppence_beresford,
-            "7": play_hercule_poirot,
-            "9": play_mr_satterthwaite,
-            
+
             # Event cards
-            "23": play_delay_murderer_escape,
-            "25": play_point_your_suspicions,
-            "19": play_dead_card_folly,
+            "17": play_cards_off_the_table,
             "18": play_another_victim,
             "20": play_look_into_ashes,
-            "21": play_card_trade,
             "22": play_and_then_there_was_one_more,
+            "23": play_delay_murderer_escape,
             "24": play_early_train_to_paddington,
-            "17": play_cards_off_the_table,
             
-            # Devious cards
-            "27": play_social_faux_pas,
-            "26": play_blackmailed,
-            
-            # Not so fast cards
-            "16": play_not_so_fast,
-            
-            # Murderer escapes
-            "2": play_murderer_escapes
         }
 
         # Obtener el handler según la descripción
@@ -885,8 +861,8 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
         result = await handler(player_id, game_id, card_id, db)
 
         # Marcar la carta como descartada después de jugarla
-        card.discarded = True
-        card.player_id = None
+        #card.discarded = True
+        #card.player_id = None
         
         # Registrar en Deck como descartada
         max_pos = db.query(Deck.position_discard).filter(
@@ -903,20 +879,6 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
         )
         db.add(deck_entry)
         db.commit()
-
-        # Broadcast del evento a todos los jugadores de la partida
-        await manager.broadcast({
-            "titulo": "carta_jugada",
-            "datos": {
-                "player_id": player_id,
-                "game_id": game_id,
-                "card_id": card_id,
-                "card_description": card.description,
-                "event_executed": result.get("event_name", handler.__name__),
-                "message": result.get("message", "Carta jugada exitosamente"),
-                "additional_data": result.get("additional_data", {})
-            }
-        }, str(game_id))
 
         return {
             "message": result.get("message", "Carta jugada exitosamente"),
@@ -935,188 +897,81 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
             detail=f"Error al jugar la carta: {str(e)}"
         )
 
-# =============================================================================
-# IMPLEMENTACIONES DE EVENTOS ESPECÍFICOS
-# =============================================================================
-
-async def play_harley_quin_wildcard(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    """Harley Quin Wildcard - Permite robar 2 cartas adicionales"""
-    # Lógica específica para esta carta
-    game_service = GameService(db)
-    
-    # Robar 2 cartas adicionales
-    stolen_cards = game_service.give_normal_card(game_id, player_id, 2)
-    
-    return {
-        "event_name": "harley_quin_wildcard",
-        "message": "¡Harley Quin Wildcard! Robas 2 cartas adicionales",
-        "additional_data": {
-            "stolen_cards_count": len(stolen_cards),
-            "stolen_cards": [{"card_id": c.card_id, "description": c.description} for c in stolen_cards]
-        }
-    }
-
-async def play_adriane_oliver(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    """Adriane Oliver - Ver una carta aleatoria de otro jugador"""
-    # Obtener todos los jugadores excepto el actual
-    other_players = db.query(Player).filter(
-        Player.game_id == game_id,
-        Player.player_id != player_id
-    ).all()
-    
-    if not other_players:
-        return {
-            "event_name": "adriane_oliver",
-            "message": "No hay otros jugadores para espiar",
-            "additional_data": {}
-        }
-    
-    # Seleccionar un jugador aleatorio
-    import random
-    target_player = random.choice(other_players)
-    
-    # Obtener una carta aleatoria de su mano
-    target_cards = db.query(Card).filter(
-        Card.game_id == game_id,
-        Card.player_id == target_player.player_id,
-        Card.discarded == False
-    ).all()
-    
-    if not target_cards:
-        return {
-            "event_name": "adriane_oliver",
-            "message": f"El jugador {target_player.name} no tiene cartas en la mano",
-            "additional_data": {}
-        }
-    
-    seen_card = random.choice(target_cards)
-    
-    return {
-        "event_name": "adriane_oliver",
-        "message": f"Espias una carta de {target_player.name}",
-        "additional_data": {
-            "target_player_id": target_player.player_id,
-            "target_player_name": target_player.name,
-            "seen_card_description": seen_card.description,
-            "seen_card_type": seen_card.card_type
-        }
-    }
-
-async def play_miss_marple(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    """Miss Marple - Ver las cartas descartadas recientemente"""
-    # Obtener las últimas 3 cartas descartadas
-    recent_discards = db.query(Card).join(Deck).filter(
-        Deck.game_id == game_id,
-        Deck.discarded == True
-    ).order_by(Deck.position_discard.desc()).limit(3).all()
-    
-    return {
-        "event_name": "miss_marple",
-        "message": "Revisas las cartas descartadas recientemente",
-        "additional_data": {
-            "recent_discards": [
-                {"card_id": c.card_id, "description": c.description, "card_type": c.card_type}
-                for c in recent_discards
-            ]
-        }
-    }
-
-async def play_not_so_fast(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    """Not So Fast - Cancela el efecto de una carta jugada por otro jugador"""
-    # Esta carta generalmente se juega como reacción a otra carta
-    # La lógica específica dependerá de cuándo y cómo se active
-    return {
-        "event_name": "not_so_fast",
-        "message": "¡Not So Fast! Cancelas el efecto de una carta",
-        "additional_data": {
-            "cancelled": True
-        }
-    }
-
-async def play_murderer_escapes(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    """Murderer Escapes - El asesino gana inmediatamente si es jugado por él"""
-    player = db.query(Player).filter(
-        Player.player_id == player_id,
-        Player.game_id == game_id
-    ).first()
-    
-    if player and player.murderer:
-        # El asesino gana la partida
-        game = db.query(Game).filter(Game.game_id == game_id).first()
-        game.state = "finished"
-        db.commit()
-        
-        return {
-            "event_name": "murderer_escapes",
-            "message": "¡El asesino escapa! La partida ha terminado",
-            "additional_data": {
-                "winner": "murderer",
-                "winner_player_id": player_id
-            }
-        }
-    else:
-        return {
-            "event_name": "murderer_escapes",
-            "message": "Juegas Murderer Escapes, pero no eres el asesino",
-            "additional_data": {
-                "effective": False
-            }
-        }
-
-# =============================================================================
-# STUB FUNCTIONS PARA LOS DEMÁS EVENTOS (implementar según necesidades)
-# =============================================================================
-
-async def play_parker_pyne(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    return {"event_name": "parker_pyne", "message": "Parker Pyne - Por implementar"}
-
-async def play_tommy_beresford(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    return {"event_name": "tommy_beresford", "message": "Tommy Beresford - Por implementar"}
-
-async def play_lady_eileen_brent(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    return {"event_name": "lady_eileen_brent", "message": "Lady Eileen Brent - Por implementar"}
-
-async def play_tuppence_beresford(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    return {"event_name": "tuppence_beresford", "message": "Tuppence Beresford - Por implementar"}
-
-async def play_hercule_poirot(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    return {"event_name": "hercule_poirot", "message": "Hercule Poirot - Por implementar"}
-
-async def play_mr_satterthwaite(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    return {"event_name": "mr_satterthwaite", "message": "Mr Satterthwaite - Por implementar"}
+# FUNCIONES PARA CADA EVENTO
 
 async def play_delay_murderer_escape(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
+
     return {"event_name": "delay_murderer_escape", "message": "Delay Murderer Escape - Por implementar"}
 
-async def play_point_your_suspicions(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    return {"event_name": "point_your_suspicions", "message": "Point Your Suspicions - Por implementar"}
-
-async def play_dead_card_folly(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    return {"event_name": "dead_card_folly", "message": "Dead Card Folly - Por implementar"}
-
 async def play_another_victim(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
     return {"event_name": "another_victim", "message": "Another Victim - Por implementar"}
 
 async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
     return {"event_name": "look_into_ashes", "message": "Look Into Ashes - Por implementar"}
 
-async def play_card_trade(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    return {"event_name": "card_trade", "message": "Card Trade - Por implementar"}
-
 async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
     return {"event_name": "and_then_there_was_one_more", "message": "And Then There Was One More - Por implementar"}
 
 async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
     return {"event_name": "early_train_to_paddington", "message": "Early Train To Paddington - Por implementar"}
 
 async def play_cards_off_the_table(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.discarded == False
+        ).first()
+    
+    card.discarded = True
+    card.player_id = None
+
+    db.commit()
     return {"event_name": "cards_off_the_table", "message": "Cards Off The Table - Por implementar"}
 
-async def play_social_faux_pas(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    return {"event_name": "social_faux_pas", "message": "Social Faux Pas - Por implementar"}
-
-async def play_blackmailed(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    return {"event_name": "blackmailed", "message": "Blackmailed - Por implementar"}
 # Funciones auxiliares
 def create_secrets_for_game(game_id: int, db) -> None:
     
