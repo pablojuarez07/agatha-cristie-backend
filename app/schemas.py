@@ -125,3 +125,41 @@ class PlayCardResponse(BaseModel):
     game_id: int
     player_id: int
     additional_data: Optional[dict] = None
+
+class DetectiveSetBase(BaseModel):
+    model_config = {"from_attributes": True}
+    
+    set_id: int
+    game_id: int
+    player_id: int
+    detective_type: str
+    status: str
+    cards_required: int
+    current_cards: int = 0
+
+class PlaySetRequest(BaseModel):
+    player_id: int
+    game_id: int
+    detective_type: str
+    target_player_id: Optional[int] = None  # Para elegir jugador objetivo
+    secret_id: Optional[int] = None  # Para elegir secreto objetivo
+
+class ChoosePlayerRequest(BaseModel):
+    player_id: int
+    game_id: int
+    detective_type: str
+    target_player_id: int
+
+class ChooseSecretRequest(BaseModel):
+    player_id: int
+    game_id: int
+    detective_type: str
+    secret_id: int
+
+class PlaySetResponse(BaseModel):
+    success: bool
+    message: str
+    detective_type: str
+    action_taken: str  # "player_chosen", "secret_chosen", "completed"
+    target_player_id: Optional[int] = None
+    secret_id: Optional[int] = None
