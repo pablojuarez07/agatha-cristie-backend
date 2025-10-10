@@ -86,6 +86,7 @@ class PlayerGameInfo(PlayerBase):
     is_host: bool = False
     hand_count: int = 0  # Cantidad de cartas en mano
     hand_cards: List[CardBase] = []
+    hand_secrets: List[SecretBase] = []
     
     # Podemos agregar propiedades computadas si quieres mantener la consistencia de nombres
     @property
