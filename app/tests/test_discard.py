@@ -150,5 +150,6 @@ class TestDiscardLogicUnit:
         # Mockea el manager.broadcast para evitar errores de serialización
         with patch("app.crud.manager.broadcast", new=AsyncMock()):
             result = await discard_cards_logic(discard_data, mock_db)
-            assert "discarded_cards" in result
-            assert result["player_id"] == 1
+            assert "player_id" in result and result["player_id"] == 1
+            assert "game_id" in result and result["game_id"] == 1
+            assert "remaining_hand" in result and isinstance(result["remaining_hand"], list)

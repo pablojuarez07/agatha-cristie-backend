@@ -1,5 +1,5 @@
 from typing import List, Optional
-from app.models import Game, Card, Secret, Player
+from app.models import Deck, Game, Card, Secret, Player
 from app.schemas import CardBase
 from app.player.services import PlayerService
 from sqlalchemy import select, func, update
@@ -242,14 +242,13 @@ class GameService:
 
     def remaining_cards(self, partida_id: int) -> int:
         """Devuelve cuántas cartas quedan en el mazo sin repartir y no descartadas."""
-
-        remaining_count = (
-            self._db.execute(
-                select(func.count()).select_from(Card).where(
-                    Card.game_id == partida_id,
-                    Card.player_id.is_(None),
-                    Card.discarded.is_(False),
-                )
-            ).scalar_one()
-        )
+        remaining_count = self._db.execute(
+            select(func.count()).select_from(Deck).where(
+                Deck.game_id == partida_id,
+                Deck.discarded.is_not(True),
+                Deck.taken.is_not(True),
+                Deck.draft.is_not(True),
+                Deck.position_regular.is_not(None),
+            )
+        ).scalar_one()
         return remaining_count
