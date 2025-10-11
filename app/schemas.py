@@ -101,6 +101,20 @@ class DraftCard(BaseModel):
     description: str
     card_type: str
 
+# Schema para representar un Set completo
+class DetectiveSetResponse(BaseModel):
+    model_config = {"from_attributes": True}
+    
+    set_id: int
+    game_id: int
+    player_id: int
+    player_name: str  # Para frontend
+    detective_type: str
+    status: str  # "incomplete", "complete", "played"
+    cards_required: int
+    current_cards: int
+    cards: List[CardBase]  # Las cartas que tiene el set
+
 class GameStartedResponse(BaseModel):
     """Respuesta para partida iniciada"""
     game_id: int
@@ -113,11 +127,27 @@ class GameStartedResponse(BaseModel):
     players: List[PlayerGameInfo]
     remaining_cards: int = 0
     draft_cards: List[DraftCard] = None
+    detective_sets: List[DetectiveSetResponse] = []
 
+# Para jugar cartas individuales O crear sets
 class PlayCardRequest(BaseModel):
     player_id: int
     game_id: int
-    card_id: int
+    card_id: Optional[int] = None      # Para carta individual
+    card_ids: Optional[List[int]] = None  # Para crear set
+
+# Para completar acciones
+class ChoosePlayerRequest(BaseModel):
+    player_id: int
+    game_id: int
+    set_id: int              # ID del set a usar
+    target_player_id: int    # Jugador elegido
+
+class ChooseSecretRequest(BaseModel):
+    player_id: int
+    game_id: int  
+    set_id: int              # ID del set a usar
+    secret_id: int          # Secreto elegido
 
 class PlayCardResponse(BaseModel):
     message: str
@@ -125,41 +155,3 @@ class PlayCardResponse(BaseModel):
     game_id: int
     player_id: int
     additional_data: Optional[dict] = None
-
-class DetectiveSetBase(BaseModel):
-    model_config = {"from_attributes": True}
-    
-    set_id: int
-    game_id: int
-    player_id: int
-    detective_type: str
-    status: str
-    cards_required: int
-    current_cards: int = 0
-
-class PlaySetRequest(BaseModel):
-    player_id: int
-    game_id: int
-    detective_type: str
-    target_player_id: Optional[int] = None  # Para elegir jugador objetivo
-    secret_id: Optional[int] = None  # Para elegir secreto objetivo
-
-class ChoosePlayerRequest(BaseModel):
-    player_id: int
-    game_id: int
-    detective_type: str
-    target_player_id: int
-
-class ChooseSecretRequest(BaseModel):
-    player_id: int
-    game_id: int
-    detective_type: str
-    secret_id: int
-
-class PlaySetResponse(BaseModel):
-    success: bool
-    message: str
-    detective_type: str
-    action_taken: str  # "player_chosen", "secret_chosen", "completed"
-    target_player_id: Optional[int] = None
-    secret_id: Optional[int] = None

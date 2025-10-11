@@ -101,7 +101,7 @@ class Sets(Base):
     
     game = relationship("Game", back_populates="detective_sets")
     player = relationship("Player", back_populates="detective_sets")
-    set_cards = relationship("SetCard", back_populates="detective_set")
+    set_cards = relationship("SetCards", back_populates="detective_set")
 
 class SetCards(Base):
     __tablename__ = "detective_set_cards"
@@ -110,5 +110,5 @@ class SetCards(Base):
     set_id = Column(Integer, ForeignKey("detective_sets.set_id"), nullable=False)
     card_id = Column(Integer, ForeignKey("cards.card_id"), nullable=False)
     
-    detective_set = relationship("Set", back_populates="set_cards")
+    detective_set = relationship("Sets", back_populates="set_cards")
     card = relationship("Card")
