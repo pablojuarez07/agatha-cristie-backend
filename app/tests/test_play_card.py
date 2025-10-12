@@ -20,7 +20,7 @@ class TestPlayCardEndpoint:
 
     def test_jugar_carta_exitoso(self, client):
         """Test jugar carta exitosamente"""
-        play_data = PlayCardRequest(player_id=1, game_id=1, card_id=101)
+        play_data = PlayCardRequest(player_id=1, game_id=1, card_ids=[101])
         
         mock_response = {
             "message": "Delay Murderer Escape - Por implementar",
@@ -43,7 +43,7 @@ class TestPlayCardEndpoint:
 
     def test_jugar_carta_no_encontrada(self, client):
         """Test jugar carta que no existe o no está en la mano del jugador"""
-        play_data = PlayCardRequest(player_id=1, game_id=1, card_id=999)
+        play_data = PlayCardRequest(player_id=1, game_id=1, card_ids=[999])
         
         with patch("app.api.rest.endpoints.play_card_logic") as mock_logic:
             mock_logic.side_effect = HTTPException(
@@ -57,7 +57,7 @@ class TestPlayCardEndpoint:
 
     def test_jugar_carta_no_es_tu_turno(self, client):
         """Test jugar carta cuando no es el turno del jugador"""
-        play_data = PlayCardRequest(player_id=2, game_id=1, card_id=101)
+        play_data = PlayCardRequest(player_id=2, game_id=1, card_ids=[101])
         
         with patch("app.api.rest.endpoints.play_card_logic") as mock_logic:
             mock_logic.side_effect = HTTPException(
@@ -71,7 +71,7 @@ class TestPlayCardEndpoint:
 
     def test_jugar_carta_partida_no_encontrada(self, client):
         """Test jugar carta en partida que no existe"""
-        play_data = PlayCardRequest(player_id=1, game_id=999, card_id=101)
+        play_data = PlayCardRequest(player_id=1, game_id=999, card_ids=[101])
         
         with patch("app.api.rest.endpoints.play_card_logic") as mock_logic:
             mock_logic.side_effect = HTTPException(
@@ -85,7 +85,7 @@ class TestPlayCardEndpoint:
 
     def test_jugar_carta_evento_no_encontrado(self, client):
         """Test jugar carta con descripción que no tiene handler"""
-        play_data = PlayCardRequest(player_id=1, game_id=1, card_id=101)
+        play_data = PlayCardRequest(player_id=1, game_id=1, card_ids=[101])
         
         with patch("app.api.rest.endpoints.play_card_logic") as mock_logic:
             mock_logic.side_effect = HTTPException(
@@ -99,7 +99,7 @@ class TestPlayCardEndpoint:
 
     def test_jugar_carta_error_interno(self, client):
         """Test error interno del servidor"""
-        play_data = PlayCardRequest(player_id=1, game_id=1, card_id=101)
+        play_data = PlayCardRequest(player_id=1, game_id=1, card_ids=[101])
         
         with patch("app.api.rest.endpoints.play_card_logic") as mock_logic:
             mock_logic.side_effect = Exception("Error inesperado en la base de datos")
@@ -113,7 +113,7 @@ class TestPlayCardEndpoint:
         invalid_data = {
             "player_id": "no_es_numero",
             "game_id": "tampoco_es_numero", 
-            "card_id": "tampoco"
+            "card_ids": "tampoco"
         }
         
         response = client.put("/jugar_carta", json=invalid_data)
@@ -130,7 +130,7 @@ class TestPlayCardLogicUnit:
         play_data = {
             "player_id": 1, 
             "game_id": 1, 
-            "card_id": 101
+            "card_ids": [101]
         }
 
         mock_db = MagicMock()
@@ -192,7 +192,7 @@ class TestPlayCardLogicUnit:
         play_data = {
             "player_id": 1, 
             "game_id": 1, 
-            "card_id": 999  # Carta que no existe
+            "card_ids": [999]  # Carta que no existe
         }
 
         mock_db = MagicMock()
@@ -215,7 +215,7 @@ class TestPlayCardLogicUnit:
         play_data = {
             "player_id": 2,  # Jugador que NO tiene el turno
             "game_id": 1, 
-            "card_id": 101
+            "card_ids": [101]
         }
 
         mock_db = MagicMock()
@@ -253,7 +253,7 @@ class TestPlayCardLogicUnit:
         play_data = {
             "player_id": 1, 
             "game_id": 999,  # Partida que no existe
-            "card_id": 101
+            "card_ids": [101]
         }
 
         mock_db = MagicMock()
@@ -287,7 +287,7 @@ class TestPlayCardLogicUnit:
         play_data = {
             "player_id": 1, 
             "game_id": 1, 
-            "card_id": 101
+            "card_ids": [101]
         }
 
         mock_db = MagicMock()
@@ -336,7 +336,7 @@ class TestPlayCardLogicUnit:
             play_data = {
                 "player_id": 1, 
                 "game_id": 1, 
-                "card_id": 101
+                "card_ids": [101]
             }
 
             mock_db = MagicMock()
@@ -390,7 +390,7 @@ class TestPlayCardLogicUnit:
         play_data = {
             "player_id": 1, 
             "game_id": 1, 
-            "card_id": 101
+            "card_ids": [101]
         }
 
         mock_db = MagicMock()
@@ -440,7 +440,7 @@ class TestPlayCardLogicUnit:
         play_data = {
             "player_id": 1, 
             "game_id": 1, 
-            "card_id": 101
+            "card_ids": [101]
         }
 
         mock_db = MagicMock()
@@ -469,7 +469,7 @@ class TestPlayCardLogicUnit:
         play_data = {
             "player_id": 1,  # Jugador 1 intentando jugar carta del jugador 2
             "game_id": 1, 
-            "card_id": 101
+            "card_ids": [101]
         }
 
         mock_db = MagicMock()
@@ -498,7 +498,7 @@ class TestPlayCardLogicUnit:
         play_data = {
             "player_id": 1, 
             "game_id": 1, 
-            "card_id": 101
+            "card_ids": [101]
         }
 
         mock_db = MagicMock()
