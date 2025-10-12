@@ -133,8 +133,8 @@ class GameStartedResponse(BaseModel):
 class PlayCardRequest(BaseModel):
     player_id: int
     game_id: int
-    card_id: Optional[int] = None      # Para carta individual
     card_ids: Optional[List[int]] = None  # Para crear set
+    target_set_id: Optional[int] = None
 
 # Para completar acciones
 class ChoosePlayerRequest(BaseModel):
@@ -148,6 +148,9 @@ class ChooseSecretRequest(BaseModel):
     game_id: int  
     set_id: int              # ID del set a usar
     secret_id: int          # Secreto elegido
+    using_ariadne: Optional[bool] = False
+    using_target_choice: Optional[bool] = False  # <- nuevo
+    target_player_id: Optional[int] = None
 
 class PlayCardResponse(BaseModel):
     message: str

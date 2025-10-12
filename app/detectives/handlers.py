@@ -62,6 +62,37 @@ async def handle_miss_marple(detective_set: Sets, cards: List[Card], play_data: 
         }
     }
 
+async def handle_parker_pyne(detective_set: Sets, cards: List[Card], play_data: Dict, db: Session) -> Dict:
+    player_id = detective_set.player_id
+    game_id = detective_set.game_id
+    secret_id = play_data.get("secret_id")
+    
+    if not secret_id:
+        raise HTTPException(status_code=400, detail="Parker Pyne requiere elegir secreto")
+
+    secret = db.query(Secret).filter(
+        Secret.secret_id == secret_id,
+        Secret.game_id == game_id,
+        Secret.revealed == True
+    ).first()
+    
+    if not secret:
+        raise HTTPException(status_code=404, detail="Secreto no encontrado o no revelado")
+
+    secret.revealed = False
+    
+    return {
+        "message": f"Ocultaste el secreto {secret_id}",
+        "event_executed": "parker_pyne_hide_secret",
+        "game_id": game_id,
+        "player_id": player_id,
+        "additional_data": {
+            "secret_id": secret_id,
+            "set_id": detective_set.set_id
+        }
+    }
+    
+
 # Placeholder genérico (para detectives aún no implementados)
 async def handle_not_implemented(detective_set: Sets, cards: List[Card], play_data: Dict, db: Session) -> Dict:
     detective_type = detective_set.detective_type
@@ -83,10 +114,8 @@ DETECTIVE_HANDLERS = {
     "Hercule Poirot": handle_hercule_poirot,
     "8": handle_miss_marple,
     "Miss Marple": handle_miss_marple,
-    "14": handle_not_implemented, # Harley Quin Wildcard
-    "15": handle_not_implemented, # Adriane Oliver
-    "10": handle_not_implemented,
-    "Parker Pyne": handle_not_implemented,
+    "10": handle_parker_pyne,
+    "Parker Pyne": handle_parker_pyne,
     "12": handle_not_implemented,
     "Tommy Beresford": handle_not_implemented,
     "11": handle_not_implemented,
