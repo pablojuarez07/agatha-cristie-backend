@@ -11,6 +11,7 @@ from app.player.services import PlayerService
 from app.schemas import *
 from datetime import date
 from app.detectives.handlers import DETECTIVE_HANDLERS, handle_not_implemented
+from app.game.card_selection import CardSelectionService
 import random
 
 HAND_SIZE = 5
@@ -850,7 +851,6 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al robar cartas: {str(e)}")
 
-
 async def choose_player_logic(choose_data: Dict, db) -> Dict:
     """Completar acción de set eligiendo jugador objetivo"""
     try:
@@ -1044,8 +1044,6 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict: #modificar para qu
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al elegir secreto: {str(e)}")
 
-
-
 # gestor de gestores
 async def play_card_logic(play_data: Dict, db) -> Dict:
     """
@@ -1082,7 +1080,6 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al jugar la carta: {str(e)}")
-
 
 # gestor de detectives
 
@@ -1423,7 +1420,6 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
             detail=f"Error al jugar la carta: {str(e)}"
         )
 
-
 # FUNCIONES PARA CADA EVENTO
 
 async def play_delay_murderer_escape(player_id: int, game_id: int, card_id: int, db) -> Dict:
@@ -1452,16 +1448,120 @@ async def play_another_victim(player_id: int, game_id: int, card_id: int, db) ->
     return {"event_name": "another_victim", "message": "Another Victim - Por implementar"}
 
 async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    card = db.query(Card).filter(
+    try:
+        # Validar que la carta jugada existe y pertenece al jugador
+        card = db.query(Card).filter(
             Card.card_id == card_id,
+            Card.player_id == player_id,
+            Card.game_id == game_id,
             Card.discarded == False
         ).first()
-    
-    card.discarded = True
-    card.player_id = None
+        
+        if not card:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Carta no encontrada o no está en tu mano"
+            )
 
-    db.commit()
-    return {"event_name": "look_into_ashes", "message": "Look Into Ashes - Por implementar"}
+        # Obtener las primeras 5 cartas del mazo de descarte
+        discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None)
+            )
+            .order_by(Deck.position_discard.asc())
+            .limit(5)
+            .all()
+        )
+
+        if not discarded_cards:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No hay cartas en el mazo de descarte"
+            )
+
+        # Marcar la carta de evento como descartada
+        card.discarded = True
+        card.player_id = None
+
+        # Registrar en Deck como descartada
+        max_pos = db.query(Deck.position_discard).filter(
+            Deck.game_id == game_id
+        ).order_by(Deck.position_discard.desc()).first()
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        deck_row = (
+            db.query(Deck)
+            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
+            .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
+            .first()
+        )
+
+        if isinstance(deck_row, Deck):
+            deck_row.position_regular = None
+            deck_row.position_draft = None
+            deck_row.draft = False
+            deck_row.taken = False
+            deck_row.discarded = True
+            deck_row.position_discard = next_pos
+        else:
+            db.add(Deck(
+                game_id=game_id,
+                card_id=card_id,
+                position_regular=None,
+                position_discard=next_pos,
+                discarded=True,
+                taken=False,
+                draft=False,
+            ))
+
+        db.commit()
+
+        # Preparar datos de las cartas disponibles para selección
+        available_cards = [
+            {
+                "card_id": c.card_id,
+                "game_id": c.game_id,
+                "card_type": c.card_type,
+                "description": c.description,
+                "discarded": c.discarded
+            }
+            for c in discarded_cards
+        ]
+
+        await manager.broadcast({
+            "titulo": "look_into_ashes_show_cards",
+            "datos": {
+                "message": "Look Into Ashes: Selecciona una carta del mazo de descarte",
+                "game_id": game_id,
+                "player_id": player_id,
+                "available_cards": available_cards,
+                "action_required": True,
+                "action_type": "select_discarded_card"
+            }
+        }, str(game_id))
+
+        return {
+            "event_name": "look_into_ashes",
+            "message": "Look Into Ashes activado - Selecciona una carta del mazo de descarte",
+            "additional_data": {
+                "available_cards": available_cards,
+                "action_required": True,
+                "action_type": "select_discarded_card"
+            }
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al jugar Look Into Ashes: {str(e)}"
+        )
 
 async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id: int, db) -> Dict:
     card = db.query(Card).filter(
@@ -1498,6 +1598,82 @@ async def play_cards_off_the_table(player_id: int, game_id: int, card_id: int, d
 
     db.commit()
     return {"event_name": "cards_off_the_table", "message": "Cards Off The Table - Por implementar"}
+
+async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    """
+    Look Into Ashes: Muestra las primeras 5 cartas del mazo de descarte
+    """
+    try:
+        # Validar carta
+        card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.player_id == player_id,
+            Card.game_id == game_id,
+            Card.discarded == False
+        ).first()
+        
+        if not card:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Carta no encontrada"
+            )
+
+        # Usar servicio modular
+        card_selection_service = CardSelectionService(db)
+        selection_data = await card_selection_service.prepare_card_selection(
+            game_id=game_id,
+            player_id=player_id,
+            event_name="look_into_ashes",
+            limit=5
+        )
+
+        # Descarta la carta de evento
+        card.discarded = True
+        card.player_id = None
+
+        # Registrar descarte en Deck
+        max_pos = db.query(Deck.position_discard).filter(
+            Deck.game_id == game_id
+        ).order_by(Deck.position_discard.desc()).first()
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        deck_row = (
+            db.query(Deck)
+            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
+            .first()
+        )
+
+        if deck_row:
+            deck_row.position_regular = None
+            deck_row.position_draft = None
+            deck_row.draft = False
+            deck_row.taken = False
+            deck_row.discarded = True
+            deck_row.position_discard = next_pos
+        else:
+            db.add(Deck(
+                game_id=game_id,
+                card_id=card_id,
+                position_discard=next_pos,
+                discarded=True
+            ))
+
+        db.commit()
+
+        return {
+            "event_name": "look_into_ashes",
+            "message": "Selecciona una carta del mazo de descarte",
+            "additional_data": selection_data
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error en Look Into Ashes: {str(e)}"
+        )
 
 # Funciones auxiliares
 def create_secrets_for_game(game_id: int, db) -> None:
@@ -1833,3 +2009,39 @@ def get_turn_order(game_id: int, db) -> list[int]:
     """Devuelve la lista de player_id en el orden de turnos para una partida"""
     turn_rows = db.query(Turn).filter(Turn.game_id == game_id).order_by(Turn.turn_number.asc()).all()
     return [row.player_id for row in turn_rows]
+
+async def process_card_selection_logic(select_data: Dict, db) -> Dict:
+    """
+    Función genérica para procesar selección de cartas
+    """
+    try:
+        player_id = select_data["player_id"]
+        game_id = select_data["game_id"]
+        selected_card_id = select_data["selected_card_id"]
+        event_name = select_data.get("event_name", "card_selection")
+        available_cards_data = select_data.get("available_cards", [])
+
+        # Los available_cards ya vienen como diccionarios del frontend
+        # Convertirlos a objetos CardBase para el servicio
+        available_cards = [
+            CardBase(**card_data) if isinstance(card_data, dict) else card_data
+            for card_data in available_cards_data
+        ]
+
+        card_selection_service = CardSelectionService(db)
+        return await card_selection_service.select_card_from_available(
+            game_id=game_id,
+            player_id=player_id,
+            selected_card_id=selected_card_id,
+            available_cards=available_cards,
+            event_name=event_name
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al seleccionar carta: {str(e)}"
+        )

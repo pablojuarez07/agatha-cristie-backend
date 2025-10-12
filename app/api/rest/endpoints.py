@@ -115,3 +115,18 @@ async def detectives_choose_secret(body: ChooseSecretRequest, db: db_dependency)
     Completa la acción de un set de detectives que requiere elegir secreto.
     """
     return await choose_secret_logic(body.model_dump(), db)
+
+@router.put("/seleccionar_carta", response_model=CardSelectionResponse, status_code=status.HTTP_200_OK)
+async def seleccionar_carta(body: CardSelectionRequest, db: db_dependency):
+    """
+    Endpoint genérico para seleccionar una carta del mazo de descarte
+    """
+    try:
+        return await process_card_selection_logic(body.model_dump(), db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al seleccionar carta: {str(e)}"
+        )
