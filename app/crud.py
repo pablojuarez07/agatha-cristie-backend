@@ -1365,46 +1365,7 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
             )
 
         # Ejecutar el evento específico
-        result = await handler(player_id, game_id, card_id, db)
-
-        # Marcar la carta como descartada después de jugarla
-        #card.discarded = True
-        #card.player_id = None
-        
-        # Registrar en Deck como descartada
-        max_pos = db.query(Deck.position_discard).filter(
-            Deck.game_id == game_id
-        ).order_by(Deck.position_discard.desc()).first()
-        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
-
-        # Reutilizar la fila en Deck si existe; si no, crearla
-        deck_row = (
-            db.query(Deck)
-            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
-            .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
-            .first()
-        )
-
-        if isinstance(deck_row, Deck):
-            deck_row.position_regular = None
-            deck_row.position_draft = None
-            deck_row.draft = False
-            deck_row.taken = False
-            deck_row.discarded = True
-            deck_row.position_discard = next_pos
-        else:
-            db.add(Deck(
-                game_id=game_id,
-                card_id=card_id,
-                position_regular=None,
-                position_discard=next_pos,
-                discarded=True,
-                taken=False,
-                draft=False,
-            ))
-        db.commit()
-        
-        
+        result = await handler(player_id, game_id, card_id, db)        
 
         return {
             "message": result.get("message", "Carta jugada exitosamente"),
@@ -1488,17 +1449,174 @@ async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: 
     return {"event_name": "early_train_to_paddington", "message": "Early Train To Paddington - Por implementar"}
 
 async def play_cards_off_the_table(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    card = db.query(Card).filter(
-            Card.card_id == card_id,
-            Card.discarded == False
-        ).first()
+
+    # Notificar al front que debe elegir un jugador objetivo
+    await manager.broadcast({
+        "titulo": "elegir_jugador_evento",
+        "datos": {
+            "message": "Elegí un jugador objetivo para 'Cards off the table'",
+            "game_id": game_id,
+            "player_id": player_id,
+            "action_type": "choose_player",
+            "event_name": "cards_off_the_table",
+            "event_card_id": card_id,
+        }
+    }, str(game_id))
+
+    return {
+        "event_name": "cards_off_the_table",
+        "message": "Elige jugador objetivo para descartar sus 'not_so_fast'",
+        "additional_data": {
+            "game_id": game_id,
+            "action_type": "choose_player",
+            "event_card_id": card_id,
+        }
+    }
     
-    card.discarded = True
-    card.player_id = None
+async def _apply_cards_off_the_table(player_id: int, game_id: int, target_player_id: int, event_card_id: int | None, db) -> Dict:
+    """
+    Descarta todas las cartas 'not_so_fast' del jugador objetivo y luego descarta la carta de evento del actor.
+    Actualiza el mazo de descarte (Deck) sin crear duplicados.
+    """
+    # 1) Buscar cartas 'not_so_fast' en mano del objetivo
+    nsf_cards = db.query(Card).filter(
+        Card.game_id == game_id,
+        Card.player_id == target_player_id,
+        Card.discarded.is_(False),
+        Card.card_type == "not_so_fast",
+    ).all()
+
+    # 2) Calcular siguiente posición de descarte (una sola vez)
+    max_pos = db.query(Deck.position_discard).filter(
+        Deck.game_id == game_id
+    ).order_by(Deck.position_discard.desc()).first()
+    next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+    # 3) Descartar not_so_fast del objetivo y reflejar en Deck
+    discarded_ids = []
+    for c in nsf_cards:
+        c.discarded = True
+        c.player_id = None
+        discarded_ids.append(c.card_id)
+
+        deck_row = (
+            db.query(Deck)
+            .filter(Deck.game_id == game_id, Deck.card_id == c.card_id)
+            .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
+            .first()
+        )
+        if deck_row:
+            deck_row.position_regular = None
+            deck_row.position_draft = None
+            deck_row.draft = False
+            deck_row.taken = False
+            deck_row.discarded = True
+            deck_row.position_discard = next_pos
+        else:
+            db.add(Deck(
+                game_id=game_id,
+                card_id=c.card_id,
+                position_regular=None,
+                position_discard=next_pos,
+                discarded=True,
+                taken=False,
+                draft=False,
+            ))
+        next_pos += 1
+
+    # 4) Descartar la carta de evento del actor al final del efecto
+    if event_card_id is not None:
+        ev = db.query(Card).filter(
+            Card.card_id == event_card_id,
+            Card.game_id == game_id,
+            Card.discarded.is_(False),
+        ).first()
+        # Si no se encuentra por id, intentar por tipo/desc aún en mano del actor
+        if not ev:
+            ev = db.query(Card).filter(
+                Card.game_id == game_id,
+                Card.player_id == player_id,
+                Card.discarded.is_(False),
+                Card.card_type == "event",
+                Card.description == "17",
+            ).first()
+        if ev:
+            ev.discarded = True
+            ev.player_id = None
+            deck_row = (
+                db.query(Deck)
+                .filter(Deck.game_id == game_id, Deck.card_id == ev.card_id)
+                .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
+                .first()
+            )
+            if deck_row:
+                deck_row.position_regular = None
+                deck_row.position_draft = None
+                deck_row.draft = False
+                deck_row.taken = False
+                deck_row.discarded = True
+                deck_row.position_discard = next_pos
+            else:
+                db.add(Deck(
+                    game_id=game_id,
+                    card_id=ev.card_id,
+                    position_regular=None,
+                    position_discard=next_pos,
+                    discarded=True,
+                    taken=False,
+                    draft=False,
+                ))
+            next_pos += 1
 
     db.commit()
-    return {"event_name": "cards_off_the_table", "message": "Cards Off The Table - Por implementar"}
 
+    # 5) Mano restante del objetivo
+    target_remaining = db.query(Card).filter(
+        Card.game_id == game_id,
+        Card.player_id == target_player_id,
+        Card.discarded.is_(False),
+    ).all()
+    target_remaining_payload = [
+        {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+        for c in target_remaining
+    ]
+
+    # 6) Mano del actor (ya sin la carta de evento)
+    actor_hand_cards = db.query(Card).filter(
+        Card.game_id == game_id,
+        Card.player_id == player_id,
+        Card.discarded.is_(False),
+    ).all()
+    actor_remaining_hand = [
+        {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+        for c in actor_hand_cards
+    ]
+
+    # 7) Notificar resultado
+    await manager.broadcast({
+        "titulo": "cards_off_the_table_evento",
+        "datos": {
+            "game_id": game_id,
+            "actor_player_id": player_id,
+            "target_player_id": target_player_id,
+            "discarded_count": len(discarded_ids),
+            "discarded_card_ids": discarded_ids,  # solo not_so_fast del objetivo
+            "target_remaining_hand": target_remaining_payload,
+            "actor_remaining_hand": actor_remaining_hand
+        }
+    }, str(game_id))
+
+    return {
+        "event_executed": "cards_off_the_table_evento",
+        "game_id": game_id,
+        "player_id": player_id,
+        "target_player_id": target_player_id,
+        "discarded_count": len(discarded_ids),
+        "discarded_card_ids": discarded_ids,
+        "target_remaining_hand": target_remaining_payload,
+        "actor_remaining_hand": actor_remaining_hand
+    }
+    
 # Funciones auxiliares
 def create_secrets_for_game(game_id: int, db) -> None:
     
@@ -1833,3 +1951,50 @@ def get_turn_order(game_id: int, db) -> list[int]:
     """Devuelve la lista de player_id en el orden de turnos para una partida"""
     turn_rows = db.query(Turn).filter(Turn.game_id == game_id).order_by(Turn.turn_number.asc()).all()
     return [row.player_id for row in turn_rows]
+
+async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
+    """
+    Completa la acción de un evento que requiere elegir jugador.
+    Despacha en base a event_name.
+    """
+    try:
+        event_name = choose_data["event_name"]
+        player_id = int(choose_data["player_id"])       # actor
+        game_id = int(choose_data["game_id"])
+        target_player_id = int(choose_data["target_player_id"])
+        event_card_id = choose_data.get("event_card_id")
+
+        # Validar que el juego y el jugador objetivo existen en esa partida
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+        target_player = db.query(Player).filter(
+            Player.player_id == target_player_id,
+            Player.game_id == game_id
+        ).first()
+        if not target_player:
+            raise HTTPException(status_code=404, detail="Jugador objetivo no encontrado")
+
+        # Fallback si no vino el event_card_id: buscar carta de evento 17 en mano del actor
+        if event_card_id is None and event_name == "cards_off_the_table":
+            ev = db.query(Card).filter(
+                Card.game_id == game_id,
+                Card.player_id == player_id,
+                Card.discarded.is_(False),
+                Card.card_type == "event",
+                Card.description == "17",
+            ).first()
+            if ev:
+                event_card_id = ev.card_id
+
+        if event_name == "cards_off_the_table":
+            result = await _apply_cards_off_the_table(player_id, game_id, target_player_id, event_card_id, db)
+        else:
+            raise HTTPException(status_code=404, detail=f"Evento no soportado: {event_name}")
+
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al completar la selección de jugador: {str(e)}")

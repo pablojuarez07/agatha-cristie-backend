@@ -115,3 +115,18 @@ async def detectives_choose_secret(body: ChooseSecretRequest, db: db_dependency)
     Completa la acción de un set de detectives que requiere elegir secreto.
     """
     return await choose_secret_logic(body.model_dump(), db)
+
+@router.put("/elegir_jugador_evento", response_model=dict, status_code=status.HTTP_200_OK)
+async def event_choose_player(body: ChoosePlayerEventRequest, db: db_dependency):
+    """
+    Completa la acción de un evento que requiere elegir jugador (genérico).
+    """
+    try:
+        return await choose_player_event_logic(body.model_dump(), db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}"
+        )
