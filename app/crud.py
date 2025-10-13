@@ -1452,12 +1452,13 @@ async def play_cards_off_the_table(player_id: int, game_id: int, card_id: int, d
 
     # Notificar al front que debe elegir un jugador objetivo
     await manager.broadcast({
-        "titulo": "elegir_jugador_evento",
+        "titulo": "jugar_evento",
         "datos": {
-            "message": "Elegí un jugador objetivo para 'Cards off the table'",
+            "message": "Usar endpoint /elegir_jugador_evento para 'Cards off the table'",
             "game_id": game_id,
             "player_id": player_id,
             "action_type": "choose_player",
+            "available_cards": [],
             "event_name": "cards_off_the_table",
             "event_card_id": card_id,
         }
@@ -1468,6 +1469,7 @@ async def play_cards_off_the_table(player_id: int, game_id: int, card_id: int, d
         "message": "Elige jugador objetivo para descartar sus 'not_so_fast'",
         "additional_data": {
             "game_id": game_id,
+            "player_id": player_id,
             "action_type": "choose_player",
             "event_card_id": card_id,
         }
@@ -1594,20 +1596,23 @@ async def _apply_cards_off_the_table(player_id: int, game_id: int, target_player
 
     # 7) Notificar resultado
     await manager.broadcast({
-        "titulo": "cards_off_the_table_evento",
+        "titulo": "accion_evento",
         "datos": {
+            "message": f"El jugador objetivo ha descartado {len(discarded_ids)} carta(s) 'not_so_fast'",
             "game_id": game_id,
+            "event_executed": "cards off the table",
             "actor_player_id": player_id,
             "target_player_id": target_player_id,
+            "selected_card": None,
             "discarded_count": len(discarded_ids),
-            "discarded_card_ids": discarded_ids,  # solo not_so_fast del objetivo
-            "target_remaining_hand": target_remaining_payload,
-            "actor_remaining_hand": actor_remaining_hand
+            "discarded_cards": discarded_ids,  # solo not_so_fast del objetivo
+            "actor_remaining_hand": actor_remaining_hand,
+            "target_remaining_hand": target_remaining_payload
         }
     }, str(game_id))
 
     return {
-        "event_executed": "cards_off_the_table_evento",
+        "event_executed": "cards off the table",
         "game_id": game_id,
         "player_id": player_id,
         "target_player_id": target_player_id,

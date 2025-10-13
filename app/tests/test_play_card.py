@@ -125,16 +125,16 @@ class TestPlayCardLogicUnit:
     @pytest.mark.asyncio
     async def test_play_card_logic_exitosa_delay_murderer_escape(self):
         """Test play_card_logic exitoso con carta 'Delay Murderer Escape'"""
-        from app.crud import play_card_logic
+        from app.crud import play_card_logic, Card, Game
 
         play_data = {
-            "player_id": 1, 
-            "game_id": 1, 
-            "card_ids": [101]
+            "player_id": 1,
+            "game_id": 1,
+            "card_ids": [101]  # usar card_ids (lista)
         }
 
         mock_db = MagicMock()
-        
+
         # Mock de carta existente
         mock_card = MagicMock()
         mock_card.card_id = 101
@@ -142,47 +142,38 @@ class TestPlayCardLogicUnit:
         mock_card.game_id = 1
         mock_card.discarded = False
         mock_card.description = "23"  # Delay Murderer Escape
-        
+
         # Mock de partida existente
         mock_game = MagicMock()
         mock_game.game_id = 1
         mock_game.turn_player_id = 1  # Es el turno del jugador
-        
-        # Configurar mocks de base de datos para play_card_logic
-        mock_db.query.return_value.filter.return_value.first.side_effect = [
-            mock_card,  # Para la consulta de carta en play_card_logic
-            mock_game   # Para la consulta de partida en play_card_logic
-        ]
-        
-        # Mock para Deck (posición de descarte)
-        mock_max_pos = MagicMock()
-        mock_max_pos.__getitem__.return_value = 5  # position_discard máximo actual
-        mock_db.query.return_value.filter.return_value.order_by.return_value.first.return_value = mock_max_pos
 
-        # Mock adicional para la consulta que hace play_delay_murderer_escape
-        mock_card_for_event = MagicMock()
-        mock_card_for_event.card_id = 101
-        mock_card_for_event.discarded = False
+        # Mapear consultas por modelo
+        def query_side_effect(model, *args, **kwargs):
+            q = MagicMock()
+            if model is Card:
+                q.filter.return_value.first.return_value = mock_card
+                return q
+            if model is Game:
+                q.filter.return_value.first.return_value = mock_game
+                return q
+            return q
+        mock_db.query.side_effect = query_side_effect
 
-        # Ejecutar la función con mock de la función específica del evento
-        with patch("app.crud.manager.broadcast", new=AsyncMock()), \
-             patch("app.crud.play_delay_murderer_escape", new=AsyncMock(return_value={
-                 "event_name": "delay_murderer_escape", 
-                 "message": "Delay Murderer Escape - Por implementar"
-             })):
-            
+        # Ejecutar sin parchear el handler para que marque la carta y haga commit
+        with patch("app.crud.manager.broadcast", new=AsyncMock()):
             result = await play_card_logic(play_data, mock_db)
-            
-            # Verificaciones
-            assert result["message"] == "Delay Murderer Escape - Por implementar"
-            assert result["event_executed"] == "delay_murderer_escape"
-            assert result["game_id"] == 1
-            assert result["player_id"] == 1
-            assert "additional_data" in result
-            
-            # Verificar que se marcó la carta como descartada
-            assert mock_db.add.called
-            mock_db.commit.assert_called_once()
+
+        # Verificaciones
+        assert result["message"] == "Delay Murderer Escape - Por implementar"
+        assert result["event_executed"] == "delay_murderer_escape"
+        assert result["game_id"] == 1
+        assert result["player_id"] == 1
+        assert "additional_data" in result
+
+        # Verificar que se marcó la carta como descartada y se hizo commit
+        assert mock_card.discarded is True and mock_card.player_id is None
+        mock_db.commit.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_play_card_logic_carta_no_encontrada(self):
@@ -385,16 +376,16 @@ class TestPlayCardLogicUnit:
     @pytest.mark.asyncio
     async def test_play_card_logic_error_durante_ejecucion(self):
         """Test play_card_logic cuando ocurre error durante la ejecución del evento"""
-        from app.crud import play_card_logic
+        from app.crud import play_card_logic, Card, Game
 
         play_data = {
-            "player_id": 1, 
-            "game_id": 1, 
+            "player_id": 1,
+            "game_id": 1,
             "card_ids": [101]
         }
 
         mock_db = MagicMock()
-        
+
         # Mock de carta existente
         mock_card = MagicMock()
         mock_card.card_id = 101
@@ -402,35 +393,33 @@ class TestPlayCardLogicUnit:
         mock_card.game_id = 1
         mock_card.discarded = False
         mock_card.description = "23"
-        
+
         # Mock de partida existente
         mock_game = MagicMock()
         mock_game.game_id = 1
         mock_game.turn_player_id = 1
-        
-        mock_db.query.return_value.filter.return_value.first.side_effect = [
-            mock_card,
-            mock_game
-        ]
-        
-        # Mock que simula error durante el commit
+
+        def query_side_effect(model, *args, **kwargs):
+            q = MagicMock()
+            if model is Card:
+                q.filter.return_value.first.return_value = mock_card
+                return q
+            if model is Game:
+                q.filter.return_value.first.return_value = mock_game
+                return q
+            return q
+        mock_db.query.side_effect = query_side_effect
+
+        # Simula error durante el commit dentro del handler real
         mock_db.commit.side_effect = Exception("Error de base de datos")
         mock_db.rollback = MagicMock()
 
-        # Mock de la función del evento
-        with patch("app.crud.manager.broadcast", new=AsyncMock()), \
-             patch("app.crud.play_delay_murderer_escape", new=AsyncMock(return_value={
-                 "event_name": "delay_murderer_escape",
-                 "message": "Delay Murderer Escape - Por implementar"
-             })):
-            
-            # Verificar que lanza excepción
-            with pytest.raises(HTTPException) as exc_info:
-                await play_card_logic(play_data, mock_db)
-                
-            assert exc_info.value.status_code == 500
-            assert "Error al jugar la carta" in str(exc_info.value.detail)
-            mock_db.rollback.assert_called_once()
+        with pytest.raises(HTTPException) as exc_info:
+            await play_card_logic(play_data, mock_db)
+
+        assert exc_info.value.status_code == 500
+        assert "Error al jugar la carta" in str(exc_info.value.detail)
+        mock_db.rollback.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_play_card_logic_carta_ya_descartada(self):
