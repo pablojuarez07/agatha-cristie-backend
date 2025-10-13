@@ -115,3 +115,18 @@ async def detectives_choose_secret(body: ChooseSecretRequest, db: db_dependency)
     Completa la acción de un set de detectives que requiere elegir secreto.
     """
     return await choose_secret_logic(body.model_dump(), db)
+
+@router.put("/elegir_set_detectives", response_model=dict, status_code=status.HTTP_200_OK)
+async def detectives_choose_set(body: ChooseSetRequest, db: db_dependency):
+    """
+    Completa la acción de Ariadne Oliver eligiendo un set objetivo al cual agregarse.
+    """
+    try:
+        return await choose_set_logic(body.model_dump(), db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}"
+        )
