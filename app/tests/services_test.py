@@ -1,7 +1,7 @@
 import pytest
 from datetime import date
 from app.tests.test_database import TestingSessionLocal, db_session
-from app.models import Base, Player, Secret, Card
+from app.models import Base, Player, Secret, Card, Deck
 from app.game.services import GameService
 from app.player.services import PlayerService
 from types import SimpleNamespace
@@ -71,8 +71,25 @@ def create_test_secrets_for_game(game_id: int | None = 1):
 def test_remaining_cards(db_session):
     service = GameService(db_session)
 
-    remaining = service.remaining_cards(partida_id=1)
+    # Inicializa el mazo regular (Deck) a partir de las cartas elegibles
+    db_session.query(Deck).filter(Deck.game_id == 1).delete(synchronize_session=False)
+    available = (
+        db_session.query(Card)
+        .filter(Card.game_id == 1, Card.player_id.is_(None), Card.discarded.is_(False))
+        .all()
+    )
+    for i, c in enumerate(available, start=1):
+        db_session.add(Deck(
+            game_id=1,
+            card_id=c.card_id,
+            position_regular=i,
+            discarded=False,
+            taken=False,
+            draft=False
+        ))
+    db_session.commit()
 
+    remaining = service.remaining_cards(partida_id=1)
     assert remaining == 3
 
 
@@ -80,14 +97,40 @@ def test_remaining_cards(db_session):
 def test_give_normal_card(db_session):
     service = GameService(db_session)
 
-    stolen = service.give_normal_card(partida_id=1, jugador_id=42, amount=1)
+    # Inicializa el mazo regular (Deck) a partir de las cartas elegibles
+    db_session.query(Deck).filter(Deck.game_id == 1).delete(synchronize_session=False)
+    available = (
+        db_session.query(Card)
+        .filter(Card.game_id == 1, Card.player_id.is_(None), Card.discarded.is_(False))
+        .all()
+    )
+    for i, c in enumerate(available, start=1):
+        db_session.add(Deck(
+            game_id=1,
+            card_id=c.card_id,
+            position_regular=i,
+            discarded=False,
+            taken=False,
+            draft=False
+        ))
+    db_session.commit()
 
+    initial_remaining = service.remaining_cards(partida_id=1)
+
+    stolen = service.give_normal_card(partida_id=1, jugador_id=42, amount=1)
     assert len(stolen) == 1
     assert stolen[0].player_id == 42
 
-    
+    # Marcar en Deck la(s) carta(s) robada(s) como tomadas
+    stolen_ids = [c.card_id for c in stolen]
+    rows = db_session.query(Deck).filter(Deck.game_id == 1, Deck.card_id.in_(stolen_ids)).all()
+    for d in rows:
+        d.taken = True
+        d.position_regular = None
+    db_session.commit()
+
     remaining = service.remaining_cards(partida_id=1)
-    assert remaining == 2
+    assert remaining == initial_remaining - len(stolen)
 
 
 @pytest.mark.parametrize("db_session", [create_test_cards], indirect=True)

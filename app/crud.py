@@ -620,15 +620,31 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
         next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
 
         for card in valid_cards:
-            # Crear entrada en Deck para el descarte
-            deck_entry = Deck(
-                game_id=game_id,
-                card_id=card.card_id,
-                position_regular=None,  # Ignorado
-                position_discard=next_pos,
-                discarded=True
+            # Reutilizar la fila existente en Deck para esta carta
+            deck_row = (
+                db.query(Deck)
+                .filter(Deck.game_id == game_id, Deck.card_id == card.card_id)
+                .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
+                .first()
             )
-            db.add(deck_entry)
+            if deck_row:
+                deck_row.position_regular = None
+                deck_row.position_draft = None
+                deck_row.draft = False
+                deck_row.taken = False
+                deck_row.discarded = True
+                deck_row.position_discard = next_pos
+            else:
+                # Fallback defensivo: si por alguna razón no hay fila en Deck, crearla
+                db.add(Deck(
+                    game_id=game_id,
+                    card_id=card.card_id,
+                    position_regular=None,
+                    position_discard=next_pos,
+                    discarded=True,
+                    taken=False,
+                    draft=False,
+                ))
             next_pos += 1
 
         db.commit()
@@ -636,48 +652,19 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
         # Obtener la mano actualizada del jugador
         updated_hand = get_player_hand_logic(player_id, game_id, db)
 
-        # Obtener todas las cartas descartadas del jugador desde la base de datos
-        discarded_cards = (
-            db.query(Card)
-            .join(Deck, Card.card_id == Deck.card_id)
-            .filter(
-                Deck.game_id == game_id,
-                Deck.discarded == True,
-                Deck.position_discard.isnot(None)
-            )
-            .order_by(Deck.position_discard.asc())
-            .all()
-        )
-
-        discarded_cards_serializable = [
-            {
-                "card_id": card.card_id,
-                "game_id": card.game_id,
-                "player_id": card.player_id,
-                "card_type": card.card_type,
-                "description": card.description,
-                "discarded": card.discarded
-            }
-            for card in discarded_cards
-        ]
-
         await manager.broadcast({
             "titulo": "jugador_descarta",
             "datos": {
                 "player_id": player_id,
                 "game_id": game_id,
-                "discarded_cards": discarded_cards_serializable,
                 "remaining_hand": updated_hand["hand"],
-                "message": f"Se descartaron {len(discarded_cards_serializable)} cartas correctamente"
             }
         }, str(game_id))
 
         return {
             "player_id": player_id,
             "game_id": game_id,
-            "discarded_cards": discarded_cards_serializable,
             "remaining_hand": updated_hand["hand"],
-            "message": f"Se descartaron {len(discarded_cards_serializable)} cartas correctamente"
         }
 
     except HTTPException:
@@ -746,19 +733,22 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
         # Query base
     
         query = (
-            db.query(Deck, Card)
-            .join(Card, Card.card_id == Deck.card_id)
-            .filter(
-                Deck.game_id == game_id_int,
-                Deck.discarded.is_(False),
-                Card.game_id == game_id_int,
-                Card.player_id.is_(None),
-                Card.discarded.is_(False),
-                Card.card_type != "murderer_escapes"
-            )
-            .order_by(Deck.position_regular.asc())
-            .limit(amount)
-        )
+             db.query(Deck, Card)
+             .join(Card, Card.card_id == Deck.card_id)
+             .filter(
+                 Deck.game_id == game_id_int,
+                 Deck.discarded.is_(False),
+                 Deck.taken.is_(False),
+                 Deck.draft.is_(False),
+                 Deck.position_regular.isnot(None),
+                 Card.game_id == game_id_int,
+                 Card.player_id.is_(None),
+                 Card.discarded.is_(False),
+                 Card.card_type != "murderer_escapes"
+             )
+             .order_by(Deck.position_regular.asc())
+             .limit(amount)
+         )
 
         # Evitar FOR UPDATE en SQLite
         try:
@@ -769,9 +759,11 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
 
         # Cartas restantes en mazo (Deck no descartado)
         remaining = game_service.remaining_cards(game_id_int)
+        
+        rows = query.all()
 
         # Si quedan 1 o menos, finalizar partida y anunciar ganadores
-        if remaining-1 <= 1:
+        if remaining - len(rows) <= 1:
             game = db.query(Game).filter(Game.game_id == game_id_int).first()
             if game:
                 game.state = "finished"
@@ -806,7 +798,7 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
                     "winner_accomplice": accomplice_player and accomplice_player.player_id,
                 }
                 
-        rows = query.all()
+        
         
         # Asignar al jugador y sacar del mazo
         for deck_row, card in rows:
@@ -839,7 +831,7 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
                 "game_id": game_id_int,
                 "player_id": player_id_int,
                 "new_player_hand": new_player_hand_payload,
-                "remaining": remaining
+                "remaining": remaining - len(rows)
             }
         }
         await manager.broadcast(jsonable_encoder(ws_payload), str(game_id_int))
@@ -849,7 +841,7 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
             "game_id": game_id_int,
             "player_id": player_id_int,
             "new_player_hand": new_player_hand_payload,
-            "remaining": remaining
+            "remaining": remaining - len(rows)
         }
 
     except HTTPException:
