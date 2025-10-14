@@ -116,7 +116,7 @@ async def detectives_choose_secret(body: ChooseSecretRequest, db: db_dependency)
     """
     return await choose_secret_logic(body.model_dump(), db)
 
-@router.put("/seleccionar_carta", response_model=CardSelectionResponse, status_code=status.HTTP_200_OK)
+@router.put("/seleccionar_carta_evento", response_model=CardSelectionResponse, status_code=status.HTTP_200_OK)
 async def seleccionar_carta(body: CardSelectionRequest, db: db_dependency):
     """
     Endpoint genérico para seleccionar una carta del mazo de descarte

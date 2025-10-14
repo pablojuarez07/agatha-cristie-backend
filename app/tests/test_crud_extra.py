@@ -153,10 +153,10 @@ class TestCrudExtras:
         mock_db = MagicMock()
         player_id = 5; game_id = 3; card_id = 77
 
-        # Card existente en mano del jugador, descripción "17" => mapea a play_cards_off_the_table
+        # Card existente en mano del jugador, descripción "23" => mapea a play_delay_murderer_escape
         card = MagicMock(spec=Card)
         card.card_id = card_id; card.player_id = player_id; card.game_id = game_id
-        card.discarded = False; card.description = "17"
+        card.discarded = False; card.description = "23"
 
         q_card = MagicMock()
         q_card.filter.return_value.first.return_value = card
@@ -166,31 +166,21 @@ class TestCrudExtras:
         q_game = MagicMock()
         q_game.filter.return_value.first.return_value = game
 
-        # Max position_discard = None -> next_pos = 1
-        q_max = MagicMock()
-        q_max.filter.return_value.order_by.return_value.first.return_value = None
-
         def query_side_effect(model, *args, **kwargs):
             if model is Card:
                 return q_card
             if model is Game:
                 return q_game
-            # Incluye casos como db.query(Deck.position_discard)
-            return q_max
+            return MagicMock()
         mock_db.query.side_effect = query_side_effect
 
-        added = {}
-        def capture_add(obj):
-            added["obj"] = obj
-        mock_db.add.side_effect = capture_add
+        # Ejecuta la lógica usando card_ids (lista)
+        res = await play_card_logic({"player_id": player_id, "game_id": game_id, "card_ids": [card_id]}, mock_db)
 
-        with patch("app.crud.play_cards_off_the_table", new=AsyncMock(return_value={"event_name": "cards_off_the_table", "message": "ok"})):
-            res = await play_card_logic({"player_id": player_id, "game_id": game_id, "card_id": card_id}, mock_db)
-
-        assert res["event_executed"] == "cards_off_the_table"
-        assert "obj" in added and isinstance(added["obj"], Deck)
-        assert added["obj"].discarded is True and added["obj"].position_discard == 1
-        mock_db.commit.assert_called()
+        assert res["event_executed"] == "delay_murderer_escape"
+        # Se descarta la carta y se hace commit (el handler real lo hace)
+        assert card.discarded is True and card.player_id is None
+        assert mock_db.commit.called
 
     @pytest.mark.asyncio
     async def test_play_card_logic_evento_desconocido_404(self):
@@ -217,7 +207,7 @@ class TestCrudExtras:
         mock_db.query.side_effect = query_side_effect
 
         with pytest.raises(HTTPException) as exc:
-            await play_card_logic({"player_id": player_id, "game_id": game_id, "card_id": card_id}, mock_db)
+            await play_card_logic({"player_id": player_id, "game_id": game_id, "card_ids": [card_id]}, mock_db)
         assert exc.value.status_code == 404
 
     @pytest.mark.asyncio

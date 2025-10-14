@@ -142,6 +142,7 @@ class CardSelectionService:
         # Preparar respuesta
         result = {
             "message": f"Carta seleccionada exitosamente en {event_name}",
+            "event_executed": event_name,
             "game_id": game_id,
             "player_id": player_id,
             "selected_card": selected_card_dict,
@@ -151,14 +152,18 @@ class CardSelectionService:
 
         # Broadcast del resultado - usar los diccionarios
         await manager.broadcast({
-            "titulo": f"{event_name}_completed",
+            "titulo": "accion_evento",
             "datos": {
                 "message": f"Jugador {player.name} ha tomado una carta del mazo de descarte",
                 "game_id": game_id,
-                "player_id": player_id,
+                "event_executed": event_name,
+                "actor_player_id": player_id,
+                "target_player_id": None,
                 "selected_card": selected_card_dict,
-                "remaining_hand": updated_hand_dicts,
-                "discarded_cards": updated_discarded_dicts
+                "discarded_count": len(updated_discarded_dicts),
+                "discarded_cards": updated_discarded_dicts,
+                "actor_remaining_hand": updated_hand_dicts,
+                "target_remaining_hand": None
             }
         }, str(game_id))
 
@@ -192,6 +197,7 @@ class CardSelectionService:
         player_id: int,
         event_name: str,
         limit: int = 5,
+        event_card_id: int = None,
         custom_message: str = None
     ) -> Dict:
         """
@@ -205,27 +211,31 @@ class CardSelectionService:
                 detail="No hay cartas disponibles para seleccionar"
             )
 
-        message = custom_message or f"{event_name}: Selecciona una carta del mazo de descarte"
+        message = custom_message or f"{event_name}: Usar endpoint /seleccionar_carta_evento, selecciona una carta del mazo de descarte"
 
         # Convertir a diccionarios para el WebSocket
         available_cards_dicts = [card.dict() for card in available_cards]
 
         await manager.broadcast({
-            "titulo": f"{event_name}_show_cards",
+            "titulo": "jugar_evento",
             "datos": {
                 "message": message,
                 "game_id": game_id,
                 "player_id": player_id,
-                "available_cards": available_cards_dicts,  # Usar diccionarios
-                "action_required": True,
                 "action_type": "select_discarded_card",
-                "event_name": event_name
+                "available_cards": available_cards_dicts,  # Usar diccionarios
+                "event_name": event_name,
+                "event_card_id": event_card_id
             }
         }, str(game_id))
 
         return {
+            "message": message,
+            "player_id": player_id,
             "available_cards": available_cards_dicts,  # Devolver diccionarios también
             "action_required": True,
             "action_type": "select_discarded_card",
-            "event_name": event_name
+            "event_name": event_name,
+            "event_card_id": event_card_id,
+            "game_id": game_id,
         }

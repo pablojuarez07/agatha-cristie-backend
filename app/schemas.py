@@ -107,6 +107,7 @@ class CardSelectionRequest(BaseModel):
     game_id: int
     selected_card_id: int
     event_name: str = "card_selection"
+    event_card_id: int
     available_cards: Optional[List[CardBase]] = None
 
 class CardSelectionResponse(BaseModel):

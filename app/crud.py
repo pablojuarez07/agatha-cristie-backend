@@ -1364,45 +1364,6 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
         # Ejecutar el evento específico
         result = await handler(player_id, game_id, card_id, db)
 
-        # Marcar la carta como descartada después de jugarla
-        #card.discarded = True
-        #card.player_id = None
-        
-        # Registrar en Deck como descartada
-        max_pos = db.query(Deck.position_discard).filter(
-            Deck.game_id == game_id
-        ).order_by(Deck.position_discard.desc()).first()
-        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
-
-        # Reutilizar la fila en Deck si existe; si no, crearla
-        deck_row = (
-            db.query(Deck)
-            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
-            .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
-            .first()
-        )
-
-        if isinstance(deck_row, Deck):
-            deck_row.position_regular = None
-            deck_row.position_draft = None
-            deck_row.draft = False
-            deck_row.taken = False
-            deck_row.discarded = True
-            deck_row.position_discard = next_pos
-        else:
-            db.add(Deck(
-                game_id=game_id,
-                card_id=card_id,
-                position_regular=None,
-                position_discard=next_pos,
-                discarded=True,
-                taken=False,
-                draft=False,
-            ))
-        db.commit()
-        
-        
-
         return {
             "message": result.get("message", "Carta jugada exitosamente"),
             "event_executed": result.get("event_name", handler.__name__),
@@ -1446,122 +1407,6 @@ async def play_another_victim(player_id: int, game_id: int, card_id: int, db) ->
 
     db.commit()
     return {"event_name": "another_victim", "message": "Another Victim - Por implementar"}
-
-async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    try:
-        # Validar que la carta jugada existe y pertenece al jugador
-        card = db.query(Card).filter(
-            Card.card_id == card_id,
-            Card.player_id == player_id,
-            Card.game_id == game_id,
-            Card.discarded == False
-        ).first()
-        
-        if not card:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Carta no encontrada o no está en tu mano"
-            )
-
-        # Obtener las primeras 5 cartas del mazo de descarte
-        discarded_cards = (
-            db.query(Card)
-            .join(Deck, Card.card_id == Deck.card_id)
-            .filter(
-                Deck.game_id == game_id,
-                Deck.discarded == True,
-                Deck.position_discard.isnot(None)
-            )
-            .order_by(Deck.position_discard.asc())
-            .limit(5)
-            .all()
-        )
-
-        if not discarded_cards:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="No hay cartas en el mazo de descarte"
-            )
-
-        # Marcar la carta de evento como descartada
-        card.discarded = True
-        card.player_id = None
-
-        # Registrar en Deck como descartada
-        max_pos = db.query(Deck.position_discard).filter(
-            Deck.game_id == game_id
-        ).order_by(Deck.position_discard.desc()).first()
-        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
-
-        deck_row = (
-            db.query(Deck)
-            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
-            .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
-            .first()
-        )
-
-        if isinstance(deck_row, Deck):
-            deck_row.position_regular = None
-            deck_row.position_draft = None
-            deck_row.draft = False
-            deck_row.taken = False
-            deck_row.discarded = True
-            deck_row.position_discard = next_pos
-        else:
-            db.add(Deck(
-                game_id=game_id,
-                card_id=card_id,
-                position_regular=None,
-                position_discard=next_pos,
-                discarded=True,
-                taken=False,
-                draft=False,
-            ))
-
-        db.commit()
-
-        # Preparar datos de las cartas disponibles para selección
-        available_cards = [
-            {
-                "card_id": c.card_id,
-                "game_id": c.game_id,
-                "card_type": c.card_type,
-                "description": c.description,
-                "discarded": c.discarded
-            }
-            for c in discarded_cards
-        ]
-
-        await manager.broadcast({
-            "titulo": "look_into_ashes_show_cards",
-            "datos": {
-                "message": "Look Into Ashes: Selecciona una carta del mazo de descarte",
-                "game_id": game_id,
-                "player_id": player_id,
-                "available_cards": available_cards,
-                "action_required": True,
-                "action_type": "select_discarded_card"
-            }
-        }, str(game_id))
-
-        return {
-            "event_name": "look_into_ashes",
-            "message": "Look Into Ashes activado - Selecciona una carta del mazo de descarte",
-            "additional_data": {
-                "available_cards": available_cards,
-                "action_required": True,
-                "action_type": "select_discarded_card"
-            }
-        }
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al jugar Look Into Ashes: {str(e)}"
-        )
 
 async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id: int, db) -> Dict:
     card = db.query(Card).filter(
@@ -1624,41 +1469,11 @@ async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -
             game_id=game_id,
             player_id=player_id,
             event_name="look_into_ashes",
-            limit=5
+            limit=5,
+            event_card_id=card_id
         )
 
         # Descarta la carta de evento
-        card.discarded = True
-        card.player_id = None
-
-        # Registrar descarte en Deck
-        max_pos = db.query(Deck.position_discard).filter(
-            Deck.game_id == game_id
-        ).order_by(Deck.position_discard.desc()).first()
-        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
-
-        deck_row = (
-            db.query(Deck)
-            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
-            .first()
-        )
-
-        if deck_row:
-            deck_row.position_regular = None
-            deck_row.position_draft = None
-            deck_row.draft = False
-            deck_row.taken = False
-            deck_row.discarded = True
-            deck_row.position_discard = next_pos
-        else:
-            db.add(Deck(
-                game_id=game_id,
-                card_id=card_id,
-                position_discard=next_pos,
-                discarded=True
-            ))
-
-        db.commit()
 
         return {
             "event_name": "look_into_ashes",
@@ -2020,6 +1835,7 @@ async def process_card_selection_logic(select_data: Dict, db) -> Dict:
         selected_card_id = select_data["selected_card_id"]
         event_name = select_data.get("event_name", "card_selection")
         available_cards_data = select_data.get("available_cards", [])
+        event_card_id = select_data["event_card_id"]
 
         # Los available_cards ya vienen como diccionarios del frontend
         # Convertirlos a objetos CardBase para el servicio
@@ -2028,6 +1844,53 @@ async def process_card_selection_logic(select_data: Dict, db) -> Dict:
             for card_data in available_cards_data
         ]
 
+        # Validar que la carta seleccionada esté en las disponibles
+        if event_card_id is not None:
+            card = db.query(Card).filter(Card.card_id == event_card_id, Card.game_id == game_id, Card.discarded.is_(False),).first()
+            if not card:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Carta seleccionada no encontrada"
+                )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Falta event_card_id"
+            )
+        
+        card.discarded = True
+        card.player_id = None
+
+        # Registrar descarte en Deck
+        max_pos = db.query(Deck.position_discard).filter(
+            Deck.game_id == game_id
+        ).order_by(Deck.position_discard.asc()).first()
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        deck_row = (
+            db.query(Deck)
+            .filter(Deck.game_id == game_id, Deck.card_id == card.card_id)
+            .first()
+        )
+
+        if deck_row:
+            deck_row.position_regular = None
+            deck_row.position_draft = None
+            deck_row.draft = False
+            deck_row.taken = False
+            deck_row.discarded = True
+            deck_row.position_discard = next_pos
+        else:
+            db.add(Deck(
+                game_id=game_id,
+                card_id=card.card_id,
+                position_discard=next_pos,
+                discarded=True
+            ))
+        next_pos += 1
+
+        db.commit()
+        
         card_selection_service = CardSelectionService(db)
         return await card_selection_service.select_card_from_available(
             game_id=game_id,
@@ -2036,6 +1899,10 @@ async def process_card_selection_logic(select_data: Dict, db) -> Dict:
             available_cards=available_cards,
             event_name=event_name
         )
+    
+
+    
+        
 
     except HTTPException:
         raise
