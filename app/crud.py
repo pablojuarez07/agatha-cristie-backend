@@ -1469,9 +1469,9 @@ async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -
             game_id=game_id,
             player_id=player_id,
             event_name="look_into_ashes",
-            limit=5,
-            event_card_id=card_id
+            limit=5
         )
+        selection_data["event_card_id"] = card_id
 
         # Descarta la carta de evento
 
@@ -1832,10 +1832,10 @@ async def process_card_selection_logic(select_data: Dict, db) -> Dict:
     try:
         player_id = select_data["player_id"]
         game_id = select_data["game_id"]
+        event_card_id = select_data["event_card_id"]
         selected_card_id = select_data["selected_card_id"]
         event_name = select_data.get("event_name", "card_selection")
         available_cards_data = select_data.get("available_cards", [])
-        event_card_id = select_data["event_card_id"]
 
         # Los available_cards ya vienen como diccionarios del frontend
         # Convertirlos a objetos CardBase para el servicio
@@ -1864,7 +1864,7 @@ async def process_card_selection_logic(select_data: Dict, db) -> Dict:
         # Registrar descarte en Deck
         max_pos = db.query(Deck.position_discard).filter(
             Deck.game_id == game_id
-        ).order_by(Deck.position_discard.asc()).first()
+        ).order_by(Deck.position_discard.desc()).first()
         next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
 
         deck_row = (

@@ -197,8 +197,7 @@ class CardSelectionService:
         player_id: int,
         event_name: str,
         limit: int = 5,
-        event_card_id: int = None,
-        custom_message: str = None
+        custom_message: Optional[str] = None
     ) -> Dict:
         """
         Prepara la selección de cartas y envía el WebSocket
@@ -225,7 +224,7 @@ class CardSelectionService:
                 "action_type": "select_discarded_card",
                 "available_cards": available_cards_dicts,  # Usar diccionarios
                 "event_name": event_name,
-                "event_card_id": event_card_id
+                "event_card_id": None
             }
         }, str(game_id))
 
@@ -236,6 +235,5 @@ class CardSelectionService:
             "action_required": True,
             "action_type": "select_discarded_card",
             "event_name": event_name,
-            "event_card_id": event_card_id,
-            "game_id": game_id,
+            "game_id": game_id
         }
