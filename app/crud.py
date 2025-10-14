@@ -661,7 +661,7 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
                 Deck.discarded == True,
                 Deck.position_discard.isnot(None)
             )
-            .order_by(Deck.position_discard.desc())
+            .order_by(Deck.position_discard.asc())
             .all()
         )
         
@@ -1643,7 +1643,7 @@ async def _apply_cards_off_the_table(player_id: int, game_id: int, target_player
             Deck.discarded == True,
             Deck.position_discard.isnot(None)
         )
-        .order_by(Deck.position_discard.desc())
+        .order_by(Deck.position_discard.asc())
         .all()
     )
     
