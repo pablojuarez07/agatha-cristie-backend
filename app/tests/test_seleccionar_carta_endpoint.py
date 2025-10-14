@@ -17,7 +17,7 @@ def client():
     app.dependency_overrides.clear()
 
 class TestSeleccionarCartaEndpoint:
-    """Test suite para el endpoint /seleccionar_carta_evento"""
+    """Test suite para el endpoint /elegir_carta"""
 
     def test_seleccionar_carta_exitoso(self, client):
         """Test exitoso de selección de carta"""
@@ -81,7 +81,7 @@ class TestSeleccionarCartaEndpoint:
         }
 
         with patch("app.api.rest.endpoints.process_card_selection_logic", return_value=mock_response) as mock_logic:
-            response = client.put("/seleccionar_carta_evento", json=selection_data.model_dump())
+            response = client.put("/elegir_carta", json=selection_data.model_dump())
             
             assert response.status_code == 200
             data = response.json()
@@ -120,7 +120,7 @@ class TestSeleccionarCartaEndpoint:
                 detail="La carta seleccionada no está disponible"
             )
             
-            response = client.put("/seleccionar_carta_evento", json=selection_data.model_dump())
+            response = client.put("/elegir_carta", json=selection_data.model_dump())
             
             assert response.status_code == 400
             assert "La carta seleccionada no está disponible" in response.text
@@ -141,7 +141,7 @@ class TestSeleccionarCartaEndpoint:
                 detail="Jugador no encontrado"
             )
             
-            response = client.put("/seleccionar_carta_evento", json=selection_data.model_dump())
+            response = client.put("/elegir_carta", json=selection_data.model_dump())
             
             assert response.status_code == 404
             assert "Jugador no encontrado" in response.text
@@ -155,7 +155,7 @@ class TestSeleccionarCartaEndpoint:
             "available_cards": "no_es_lista"
         }
         
-        response = client.put("/seleccionar_carta_evento", json=invalid_data)
+        response = client.put("/elegir_carta", json=invalid_data)
         assert response.status_code == 422  # Unprocessable Entity
 
     def test_seleccionar_carta_internal_error(self, client):
@@ -171,7 +171,7 @@ class TestSeleccionarCartaEndpoint:
         with patch("app.api.rest.endpoints.process_card_selection_logic") as mock_logic:
             mock_logic.side_effect = Exception("Error inesperado")
 
-            response = client.put("/seleccionar_carta_evento", json=selection_data.model_dump())
+            response = client.put("/elegir_carta", json=selection_data.model_dump())
 
             assert response.status_code == 500
             # CAMBIAR el mensaje esperado
@@ -204,7 +204,7 @@ class TestSeleccionarCartaEndpoint:
         }
 
         with patch("app.api.rest.endpoints.process_card_selection_logic", return_value=mock_response) as mock_logic:
-            response = client.put("/seleccionar_carta_evento", json=selection_data)
+            response = client.put("/elegir_carta", json=selection_data)
             
             assert response.status_code == 200
             # Verificar que se llamó con event_name por defecto
@@ -297,7 +297,7 @@ class TestSeleccionarCartaEndpoint:
         }
 
         with patch("app.api.rest.endpoints.process_card_selection_logic", return_value=mock_response):
-            response = client.put("/seleccionar_carta_evento", json=selection_data.model_dump())
+            response = client.put("/elegir_carta", json=selection_data.model_dump())
             
             assert response.status_code == 200
             data = response.json()

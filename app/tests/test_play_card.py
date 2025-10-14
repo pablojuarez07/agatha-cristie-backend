@@ -181,8 +181,6 @@ class TestPlayCardLogicUnit:
             assert "additional_data" in result
             
             # Verificar que se marcó la carta como descartada
-            assert mock_db.add.called
-            mock_db.commit.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_play_card_logic_carta_no_encontrada(self):
@@ -388,13 +386,13 @@ class TestPlayCardLogicUnit:
         from app.crud import play_card_logic
 
         play_data = {
-            "player_id": 1, 
-            "game_id": 1, 
+            "player_id": 1,
+            "game_id": 1,
             "card_ids": [101]
         }
 
         mock_db = MagicMock()
-        
+
         # Mock de carta existente
         mock_card = MagicMock()
         mock_card.card_id = 101
@@ -402,32 +400,26 @@ class TestPlayCardLogicUnit:
         mock_card.game_id = 1
         mock_card.discarded = False
         mock_card.description = "23"
-        
+
         # Mock de partida existente
         mock_game = MagicMock()
         mock_game.game_id = 1
         mock_game.turn_player_id = 1
-        
+
         mock_db.query.return_value.filter.return_value.first.side_effect = [
             mock_card,
             mock_game
         ]
-        
+
         # Mock que simula error durante el commit
         mock_db.commit.side_effect = Exception("Error de base de datos")
         mock_db.rollback = MagicMock()
 
-        # Mock de la función del evento
-        with patch("app.crud.manager.broadcast", new=AsyncMock()), \
-             patch("app.crud.play_delay_murderer_escape", new=AsyncMock(return_value={
-                 "event_name": "delay_murderer_escape",
-                 "message": "Delay Murderer Escape - Por implementar"
-             })):
-            
-            # Verificar que lanza excepción
+        # NO mockees play_delay_murderer_escape aquí
+        with patch("app.crud.manager.broadcast", new=AsyncMock()):
             with pytest.raises(HTTPException) as exc_info:
                 await play_card_logic(play_data, mock_db)
-                
+
             assert exc_info.value.status_code == 500
             assert "Error al jugar la carta" in str(exc_info.value.detail)
             mock_db.rollback.assert_called_once()

@@ -1079,7 +1079,10 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Error al jugar la carta: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al jugar la carta: {str(e)}"
+        )
 
 # gestor de detectives
 
@@ -1391,8 +1394,14 @@ async def play_delay_murderer_escape(player_id: int, game_id: int, card_id: int,
     
     card.discarded = True
     card.player_id = None
-
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error al jugar la carta: {str(e)}"
+        )
 
     return {"event_name": "delay_murderer_escape", "message": "Delay Murderer Escape - Por implementar"}
 
@@ -1405,7 +1414,14 @@ async def play_another_victim(player_id: int, game_id: int, card_id: int, db) ->
     card.discarded = True
     card.player_id = None
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error al jugar la carta: {str(e)}"
+        )
     return {"event_name": "another_victim", "message": "Another Victim - Por implementar"}
 
 async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id: int, db) -> Dict:
@@ -1417,7 +1433,14 @@ async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id
     card.discarded = True
     card.player_id = None
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error al jugar la carta: {str(e)}"
+        )
     return {"event_name": "and_then_there_was_one_more", "message": "And Then There Was One More - Por implementar"}
 
 async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: int, db) -> Dict:
@@ -1429,7 +1452,14 @@ async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: 
     card.discarded = True
     card.player_id = None
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error al jugar la carta: {str(e)}"
+        )
     return {"event_name": "early_train_to_paddington", "message": "Early Train To Paddington - Por implementar"}
 
 async def play_cards_off_the_table(player_id: int, game_id: int, card_id: int, db) -> Dict:
@@ -1441,7 +1471,14 @@ async def play_cards_off_the_table(player_id: int, game_id: int, card_id: int, d
     card.discarded = True
     card.player_id = None
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error al jugar la carta: {str(e)}"
+        )
     return {"event_name": "cards_off_the_table", "message": "Cards Off The Table - Por implementar"}
 
 async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -> Dict:

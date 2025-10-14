@@ -3,9 +3,10 @@
 from typing import List, Dict, Optional
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
-from app.models import Card, Deck, Player
+from app.models import *
 from app.schemas import CardBase
 from app.api.websocket.endpoints import manager
+
 
 
 class CardSelectionService:
@@ -151,22 +152,37 @@ class CardSelectionService:
         }
 
         # Broadcast del resultado - usar los diccionarios
-        await manager.broadcast({
-            "titulo": "accion_evento",
+        ws_payload = {
+            "titulo": "jugador_repone",
             "datos": {
-                "message": f"Jugador {player.name} ha tomado una carta del mazo de descarte",
                 "game_id": game_id,
-                "event_executed": event_name,
-                "actor_player_id": player_id,
-                "target_player_id": None,
-                "selected_card": selected_card_dict,
-                "discarded_count": len(updated_discarded_dicts),
-                "discarded_cards": updated_discarded_dicts,
-                "actor_remaining_hand": updated_hand_dicts,
-                "target_remaining_hand": None
+                "player_id": player_id,
+                "new_player_hand": updated_hand_dicts,
+                "remaining": None
             }
-        }, str(game_id))
+        }
 
+        game = self._db.query(Game).filter(Game.game_id == game_id).first()
+        game.event_active = None
+        self._db.commit()
+
+        await manager.broadcast(ws_payload, str(game_id))
+
+        """
+        "titulo": "accion_evento",
+        "datos": {
+            "message": f"Jugador {player.name} ha tomado una carta del mazo de descarte",
+            "game_id": game_id,
+            "event_executed": event_name,
+            "actor_player_id": player_id,
+            "target_player_id": None,
+            "selected_card": selected_card_dict,
+            "discarded_count": len(updated_discarded_dicts),
+            "discarded_cards": updated_discarded_dicts,
+            "actor_remaining_hand": updated_hand_dicts,
+            "target_remaining_hand": None
+        }
+        """
         return result
 
     async def _get_player_hand(self, game_id: int, player_id: int) -> List[CardBase]:
@@ -210,21 +226,22 @@ class CardSelectionService:
                 detail="No hay cartas disponibles para seleccionar"
             )
 
-        message = custom_message or f"{event_name}: Usar endpoint /seleccionar_carta_evento, selecciona una carta del mazo de descarte"
+        message = custom_message or f"{event_name}: Usar endpoint /elegir_carta, selecciona una carta del mazo de descarte"
 
         # Convertir a diccionarios para el WebSocket
         available_cards_dicts = [card.dict() for card in available_cards]
 
+        game = self._db.query(Game).filter(Game.game_id == game_id).first()
+        game.event_active = event_name
+        self._db.commit()
+
         await manager.broadcast({
-            "titulo": "jugar_evento",
+            "titulo": "elegir_cartas",
             "datos": {
-                "message": message,
                 "game_id": game_id,
-                "player_id": player_id,
-                "action_type": "select_discarded_card",
-                "available_cards": available_cards_dicts,  # Usar diccionarios
                 "event_name": event_name,
-                "event_card_id": None
+                "player_id": player_id,
+                "available_cards": available_cards_dicts  # Usar diccionarios
             }
         }, str(game_id))
 

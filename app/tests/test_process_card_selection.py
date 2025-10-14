@@ -16,6 +16,7 @@ def sample_selection_data():
     return {
         "player_id": 1,
         "game_id": 1,
+        "event_card_id": 1,
         "selected_card_id": 1,
         "event_name": "look_into_ashes",
         "available_cards": [
@@ -43,10 +44,12 @@ class TestProcessCardSelectionLogic:
 
     @pytest.mark.asyncio
     async def test_process_card_selection_success(self, mock_db, sample_selection_data):
+        sample_selection_data["event_card_id"] = sample_selection_data["available_cards"][0]["card_id"]
         """Test exitoso de procesamiento de selección"""
         mock_result = {
             "message": "Carta seleccionada exitosamente",
             "game_id": 1,
+            "event_card_id": 1,
             "player_id": 1,
             "selected_card": CardBase(**sample_selection_data["available_cards"][0]),
             "remaining_hand": [],
@@ -77,6 +80,7 @@ class TestProcessCardSelectionLogic:
             "player_id": 1,
             "game_id": 1,
             "selected_card_id": 1,
+            "event_card_id": 1,
             "event_name": "look_into_ashes",
             "available_cards": [
                 CardBase(
@@ -111,6 +115,7 @@ class TestProcessCardSelectionLogic:
     @pytest.mark.asyncio
     async def test_process_card_selection_http_exception(self, mock_db, sample_selection_data):
         """Test cuando se lanza HTTPException"""
+        sample_selection_data["event_card_id"] = sample_selection_data["available_cards"][0]["card_id"]
         with patch("app.crud.CardSelectionService") as mock_service_class:
             mock_service = MagicMock()
             mock_service.select_card_from_available = AsyncMock(
@@ -147,6 +152,7 @@ class TestProcessCardSelectionLogic:
         selection_data = {
             "player_id": 1,
             "game_id": 1,
+            "event_card_id": 1,
             "selected_card_id": 1,
             "available_cards": []
         }

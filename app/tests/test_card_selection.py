@@ -192,7 +192,7 @@ class TestCardSelectionService:
         assert mock_deck_row.taken == True
         
         # Verificar commit y broadcast
-        mock_db.commit.assert_called_once()
+        assert mock_db.commit.call_count == 2
         mock_broadcast.assert_called_once()
 
     @pytest.mark.asyncio
