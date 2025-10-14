@@ -28,17 +28,15 @@ class TestCardsOffTheTableUnit:
         add = res["additional_data"]
         assert add["game_id"] == game_id
         assert add["action_type"] == "choose_player"
-        assert add["event_card_id"] == card_id
 
         # Verifica broadcast
         assert broadcast_mock.await_count == 1
         args, kwargs = broadcast_mock.await_args
         sent = args[0]
-        assert sent["titulo"] == "jugar_evento"
+        assert sent["titulo"] == "elegir_jugador_evento"
         assert sent["datos"]["game_id"] == game_id
-        assert sent["datos"]["player_id"] == player_id
-        assert sent["datos"]["event_name"] == "cards_off_the_table"
-        assert sent["datos"]["event_card_id"] == card_id
+        assert sent["datos"]["actor_player_id"] == player_id
+        assert sent["datos"]["event_name"] == "Cards off the table"
 
     @pytest.mark.asyncio
     async def test_choose_player_event_logic_success_discards_target_nsf_and_event_card(self):
@@ -48,6 +46,7 @@ class TestCardsOffTheTableUnit:
 
         # Game y player objetivo existen
         mock_game = MagicMock(spec=Game)
+        mock_game.event_active = "Cards off the table"
         mock_player = MagicMock(spec=Player)
 
         # 2 cartas not_so_fast en mano del objetivo
@@ -125,7 +124,7 @@ class TestCardsOffTheTableUnit:
             }, mock_db)
 
         # Verifica resultado
-        assert res["event_executed"] == "cards_off_the_table_evento"
+        assert res["event_executed"] == "cards off the table"
         assert res["game_id"] == game_id
         assert res["player_id"] == player_id
         assert res["target_player_id"] == target_player_id
@@ -146,11 +145,9 @@ class TestCardsOffTheTableUnit:
         assert [d.position_discard for d in added_decks] == [1, 2, 3]
 
         # Broadcast enviado
-        assert b.await_count == 1
-        args, kwargs = b.await_args
-        payload = args[0]
-        assert payload["titulo"] == "accion_evento"
-        assert payload["datos"]["discarded_count"] == 2
+        assert b.await_count == 2
+        titles = [call.args[0]["titulo"] for call in b.await_args_list]
+        assert titles == ["jugador_descarta", "jugador_descarta"]
 
     @pytest.mark.asyncio
     async def test_choose_player_event_logic_success_no_nsf_still_discards_event(self):
@@ -159,6 +156,7 @@ class TestCardsOffTheTableUnit:
         player_id, target_player_id, game_id, event_card_id = 11, 22, 33, 444
 
         mock_game = MagicMock(spec=Game)
+        mock_game.event_active = "Cards off the table"
         mock_player = MagicMock(spec=Player)
 
         # Sin nsf
@@ -222,9 +220,9 @@ class TestCardsOffTheTableUnit:
         assert len(added_decks) == 1
         assert added_decks[0].card_id == event_card_id
 
-        assert b.await_count == 1
-        args, kwargs = b.await_args
-        assert args[0]["titulo"] == "accion_evento"
+        assert b.await_count == 2
+        titles = [call.args[0]["titulo"] for call in b.await_args_list]
+        assert titles == ["jugador_descarta", "jugador_descarta"]
 
     @pytest.mark.asyncio
     async def test_choose_player_event_logic_fallback_event_card_id_none(self):
@@ -233,6 +231,7 @@ class TestCardsOffTheTableUnit:
         player_id, target_player_id, game_id = 7, 8, 9
 
         mock_game = MagicMock(spec=Game)
+        mock_game.event_active = "Cards off the table"
         mock_player = MagicMock(spec=Player)
 
         # nsf en objetivo
@@ -319,8 +318,7 @@ class TestCardsOffTheTableUnit:
                 "event_name": "cards_off_the_table",
                 "player_id": 1,
                 "game_id": 999,
-                "target_player_id": 2,
-                "event_card_id": 10
+                "target_player_id": 2
             }, mock_db)
         assert hasattr(exc1.value, "status_code") and exc1.value.status_code == 404
 
@@ -344,8 +342,7 @@ class TestCardsOffTheTableUnit:
                 "event_name": "cards_off_the_table",
                 "player_id": 1,
                 "game_id": 10,
-                "target_player_id": 999,
-                "event_card_id": 10
+                "target_player_id": 999
             }, mock_db)
         assert hasattr(exc2.value, "status_code") and exc2.value.status_code == 404
 
@@ -357,8 +354,7 @@ class TestCardsOffTheTableUnit:
                 "event_name": "evento_inventado",
                 "player_id": 1,
                 "game_id": 10,
-                "target_player_id": 2,
-                "event_card_id": 10
+                "target_player_id": 2
             }, mock_db)
         assert hasattr(exc3.value, "status_code") and exc3.value.status_code == 404
 
@@ -369,6 +365,7 @@ class TestCardsOffTheTableUnit:
         player_id, target_player_id, game_id, event_card_id = 5, 6, 7, 808
 
         mock_game = MagicMock(spec=Game)
+        mock_game.event_active = "Cards off the table"
         mock_player = MagicMock(spec=Player)
 
         # Cartas NSFs y evento
@@ -394,7 +391,8 @@ class TestCardsOffTheTableUnit:
             []             # actor remaining
         ]
         q_card.filter.return_value.first.side_effect = [
-            ev  # buscar evento por id
+            ev,  # 1) fallback: encontrar '17' en mano del actor
+            ev   # 2) _apply: buscar evento por id
         ]
 
         q_max = MagicMock()
@@ -426,8 +424,7 @@ class TestCardsOffTheTableUnit:
                 "event_name": "cards_off_the_table",
                 "player_id": player_id,
                 "game_id": game_id,
-                "target_player_id": target_player_id,
-                "event_card_id": event_card_id
+                "target_player_id": target_player_id
             }, mock_db)
 
         assert res["discarded_count"] == 2
@@ -447,7 +444,7 @@ class TestCardsOffTheTableUnit:
         assert ev.discarded and ev.player_id is None
 
         # Debe emitirse broadcast del resultado
-        assert b.await_count == 1
+        assert b.await_count == 2
 
     @pytest.mark.asyncio
     async def test_choose_player_event_logic_event_card_id_not_found_and_no_fallback_raises(self):
@@ -456,6 +453,7 @@ class TestCardsOffTheTableUnit:
         player_id, target_player_id, game_id, event_card_id = 12, 13, 14, 9999
 
         mock_game = MagicMock(spec=Game)
+        mock_game.event_active = "Cards off the table"
         mock_player = MagicMock(spec=Player)
 
         q_game = MagicMock(); q_game.filter.return_value.first.return_value = mock_game
@@ -493,12 +491,11 @@ class TestCardsOffTheTableUnit:
                 "event_name": "cards_off_the_table",
                 "player_id": player_id,
                 "game_id": game_id,
-                "target_player_id": target_player_id,
-                "event_card_id": event_card_id
+                "target_player_id": target_player_id
             }, mock_db)
 
         # No excepción: resultado válido con 0 descartes
-        assert res["event_executed"] == "cards_off_the_table_evento"
+        assert res["event_executed"] == "cards off the table"
         assert res["discarded_count"] == 0
         assert res["discarded_card_ids"] == []
 
@@ -507,7 +504,7 @@ class TestCardsOffTheTableUnit:
         assert len(added_decks) == 0
 
         # Se emite broadcast con el resultado
-        assert b.await_count == 1
+        assert b.await_count == 2
 
 
 class TestCardsOffTheTableEndpoint:

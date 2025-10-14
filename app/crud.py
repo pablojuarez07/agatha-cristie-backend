@@ -651,12 +651,36 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
 
         # Obtener la mano actualizada del jugador
         updated_hand = get_player_hand_logic(player_id, game_id, db)
+        
+        # Obtener todas las cartas descartadas del jugador desde la base de datos
+        discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None)
+            )
+            .order_by(Deck.position_discard.desc())
+            .all()
+        )
+        
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description
+            }
+            for card in discarded_cards
+        ]
 
         await manager.broadcast({
             "titulo": "jugador_descarta",
             "datos": {
                 "player_id": player_id,
                 "game_id": game_id,
+                "discarded_cards": discarded_cards_serializable,
                 "remaining_hand": updated_hand["hand"],
             }
         }, str(game_id))
@@ -665,6 +689,7 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
             "player_id": player_id,
             "game_id": game_id,
             "remaining_hand": updated_hand["hand"],
+            "discarded_cards": discarded_cards_serializable
         }
 
     except HTTPException:
@@ -1451,16 +1476,30 @@ async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: 
 async def play_cards_off_the_table(player_id: int, game_id: int, card_id: int, db) -> Dict:
 
     # Notificar al front que debe elegir un jugador objetivo
+    game = db.query(Game).filter(Game.game_id == game_id).first()
+    game.event_active = "Cards off the table"
+    db.commit()
+    
+    # Obtener todos los jugadores de la partida
+    players = db.query(Player).filter(
+        Player.game_id == game_id,
+        Player.player_id != player_id  # Excluir al jugador actual
+    ).all()
+    players_payload = [
+        {
+            "player_id": p.player_id,
+            "name": p.name
+        }
+        for p in players
+    ]
+
     await manager.broadcast({
-        "titulo": "jugar_evento",
+        "titulo": "elegir_jugador_evento",
         "datos": {
-            "message": "Usar endpoint /elegir_jugador_evento para 'Cards off the table'",
             "game_id": game_id,
-            "player_id": player_id,
-            "action_type": "choose_player",
-            "available_cards": [],
-            "event_name": "cards_off_the_table",
-            "event_card_id": card_id,
+            "event_name": game.event_active,
+            "actor_player_id": player_id,
+            "players": players_payload
         }
     }, str(game_id))
 
@@ -1595,21 +1634,53 @@ async def _apply_cards_off_the_table(player_id: int, game_id: int, target_player
     ]
 
     # 7) Notificar resultado
-    await manager.broadcast({
-        "titulo": "accion_evento",
-        "datos": {
-            "message": f"El jugador objetivo ha descartado {len(discarded_ids)} carta(s) 'not_so_fast'",
-            "game_id": game_id,
-            "event_executed": "cards off the table",
-            "actor_player_id": player_id,
-            "target_player_id": target_player_id,
-            "selected_card": None,
-            "discarded_count": len(discarded_ids),
-            "discarded_cards": discarded_ids,  # solo not_so_fast del objetivo
-            "actor_remaining_hand": actor_remaining_hand,
-            "target_remaining_hand": target_remaining_payload
+    # Obtener todas las cartas descartadas del jugador desde la base de datos
+    discarded_cards = (
+        db.query(Card)
+        .join(Deck, Card.card_id == Deck.card_id)
+        .filter(
+            Deck.game_id == game_id,
+            Deck.discarded == True,
+            Deck.position_discard.isnot(None)
+        )
+        .order_by(Deck.position_discard.desc())
+        .all()
+    )
+    
+    discarded_cards_serializable = [
+        {
+            "card_id": card.card_id,
+            "game_id": card.game_id,
+            "card_type": card.card_type,
+            "description": card.description
         }
-    }, str(game_id))
+        for card in discarded_cards
+    ]
+    
+    game = db.query(Game).filter(Game.game_id == game_id).first()
+    game.event_active = None
+    db.commit()
+    
+    await manager.broadcast({
+            "titulo": "jugador_descarta",
+            "datos": {
+                "player_id": player_id,
+                "game_id": game_id,
+                "discarded_cards": discarded_cards_serializable,
+                "remaining_hand": actor_remaining_hand,
+            }
+        }, str(game_id))
+    
+    
+    await manager.broadcast({
+            "titulo": "jugador_descarta",
+            "datos": {
+                "player_id": target_player_id,
+                "game_id": game_id,
+                "discarded_cards": discarded_cards_serializable,
+                "remaining_hand": target_remaining_payload,
+            }
+        }, str(game_id))
 
     return {
         "event_executed": "cards off the table",
@@ -1963,7 +2034,6 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
     Despacha en base a event_name.
     """
     try:
-        event_name = choose_data["event_name"]
         player_id = int(choose_data["player_id"])       # actor
         game_id = int(choose_data["game_id"])
         target_player_id = int(choose_data["target_player_id"])
@@ -1973,6 +2043,7 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
         game = db.query(Game).filter(Game.game_id == game_id).first()
         if not game:
             raise HTTPException(status_code=404, detail="Partida no encontrada")
+        event_name = game.event_active
         target_player = db.query(Player).filter(
             Player.player_id == target_player_id,
             Player.game_id == game_id
@@ -1981,7 +2052,7 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
             raise HTTPException(status_code=404, detail="Jugador objetivo no encontrado")
 
         # Fallback si no vino el event_card_id: buscar carta de evento 17 en mano del actor
-        if event_card_id is None and event_name == "cards_off_the_table":
+        if event_card_id is None and event_name == "Cards off the table":
             ev = db.query(Card).filter(
                 Card.game_id == game_id,
                 Card.player_id == player_id,
@@ -1992,7 +2063,7 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
             if ev:
                 event_card_id = ev.card_id
 
-        if event_name == "cards_off_the_table":
+        if event_name == "Cards off the table":
             result = await _apply_cards_off_the_table(player_id, game_id, target_player_id, event_card_id, db)
         else:
             raise HTTPException(status_code=404, detail=f"Evento no soportado: {event_name}")
