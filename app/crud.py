@@ -640,11 +640,35 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
         # Obtener la mano actualizada del jugador
         updated_hand = get_player_hand_logic(player_id, game_id, db)
 
+        # Obtener todas las cartas descartadas del jugador desde la base de datos
+        discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None)
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+        )
+        
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description
+            }
+            for card in discarded_cards
+        ]
+
         await manager.broadcast({
             "titulo": "jugador_descarta",
             "datos": {
                 "player_id": player_id,
                 "game_id": game_id,
+                "discarded_cards": discarded_cards_serializable,
                 "remaining_hand": updated_hand["hand"],
             }
         }, str(game_id))
@@ -653,6 +677,7 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
             "player_id": player_id,
             "game_id": game_id,
             "remaining_hand": updated_hand["hand"],
+            "discarded_cards": discarded_cards_serializable
         }
 
     except HTTPException:
