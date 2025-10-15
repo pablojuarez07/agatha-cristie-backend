@@ -126,64 +126,43 @@ class TestPlayCardLogicUnit:
     @pytest.mark.asyncio
     async def test_play_card_logic_exitosa_delay_murderer_escape(self):
         """Test play_card_logic exitoso con carta 'Delay Murderer Escape'"""
-        from app.crud import play_card_logic
+        from app.crud import play_card_logic, Card, Game
 
-        play_data = {"player_id": 1, "game_id": 1, "card_ids": [101]}
+        play_data = {
+            "player_id": 1,
+            "game_id": 1,
+            "card_ids": [101]  # usar card_ids (lista)
+        }
 
         mock_db = MagicMock()
 
-        # Carta y partida válidas
+        # Mock de carta existente
         mock_card = MagicMock()
         mock_card.card_id = 101
         mock_card.player_id = 1
         mock_card.game_id = 1
         mock_card.discarded = False
-        mock_card.description = "23"
+        mock_card.description = "23"  # Delay Murderer Escape
 
+        # Mock de partida existente
         mock_game = MagicMock()
         mock_game.game_id = 1
-        mock_game.turn_player_id = 1
+        mock_game.turn_player_id = 1  # Es el turno del jugador
 
-        # Deck: max position_discard
-        mock_max_pos = MagicMock()
-        mock_max_pos.__getitem__.return_value = 5  # emulate tuple-like
-
-        # Construir query_side_effect por modelo
-        q_card = MagicMock()
-        # play_card_logic consulta la carta 1 vez y play_event_logic otra -> 2 returns
-        q_card.filter.return_value.first.side_effect = [mock_card, mock_card]
-
-        q_game = MagicMock()
-        q_game.filter.return_value.first.return_value = mock_game
-
-        q_max = MagicMock()
-        q_max.filter.return_value.order_by.return_value.first.return_value = mock_max_pos
-
-        q_deck = MagicMock()
-        q_deck.filter.return_value.order_by.return_value.first.return_value = None  # no existing deck row
-
+        # Mapear consultas por modelo
         def query_side_effect(model, *args, **kwargs):
+            q = MagicMock()
             if model is Card:
-                return q_card
+                q.filter.return_value.first.return_value = mock_card
+                return q
             if model is Game:
-                return q_game
-            # db.query(Deck.position_discard)
-            try:
-                if model == Deck.position_discard:
-                    return q_max
-            except Exception:
-                pass
-            if model is Deck:
-                return q_deck
-            return MagicMock()
-
+                q.filter.return_value.first.return_value = mock_game
+                return q
+            return q
         mock_db.query.side_effect = query_side_effect
 
-        with patch("app.crud.manager.broadcast", new=AsyncMock()), \
-             patch("app.crud.play_delay_murderer_escape", new=AsyncMock(return_value={
-                 "event_name": "delay_murderer_escape",
-                 "message": "Delay Murderer Escape - Por implementar"
-             })):
+        # Ejecutar sin parchear el handler para que marque la carta y haga commit
+        with patch("app.crud.manager.broadcast", new=AsyncMock()):
             result = await play_card_logic(play_data, mock_db)
             
             # Verificaciones
@@ -403,7 +382,7 @@ class TestPlayCardLogicUnit:
     @pytest.mark.asyncio
     async def test_play_card_logic_error_durante_ejecucion(self):
         """Test play_card_logic cuando ocurre error durante la ejecución del evento"""
-        from app.crud import play_card_logic
+        from app.crud import play_card_logic, Card, Game
 
         play_data = {
             "player_id": 1,
@@ -425,7 +404,7 @@ class TestPlayCardLogicUnit:
         mock_game = MagicMock()
         mock_game.game_id = 1
         mock_game.turn_player_id = 1
-
+        """
         mock_db.query.return_value.filter.return_value.first.side_effect = [
             mock_card,
             mock_game
@@ -442,7 +421,28 @@ class TestPlayCardLogicUnit:
 
             assert exc_info.value.status_code == 500
             assert "Error al jugar la carta" in str(exc_info.value.detail)
-            mock_db.rollback.assert_called_once()
+            mock_db.rollback.assert_called_once()"""
+        def query_side_effect(model, *args, **kwargs):
+            q = MagicMock()
+            if model is Card:
+                q.filter.return_value.first.return_value = mock_card
+                return q
+            if model is Game:
+                q.filter.return_value.first.return_value = mock_game
+                return q
+            return q
+        mock_db.query.side_effect = query_side_effect
+
+        # Simula error durante el commit dentro del handler real
+        mock_db.commit.side_effect = Exception("Error de base de datos")
+        mock_db.rollback = MagicMock()
+
+        with pytest.raises(HTTPException) as exc_info:
+            await play_card_logic(play_data, mock_db)
+
+        assert exc_info.value.status_code == 500
+        assert "Error al jugar la carta" in str(exc_info.value.detail)
+        mock_db.rollback.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_play_card_logic_carta_ya_descartada(self):

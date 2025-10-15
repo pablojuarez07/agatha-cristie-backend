@@ -173,6 +173,12 @@ class PlayCardResponse(BaseModel):
     player_id: int
     additional_data: Optional[dict] = None
 
+class ChoosePlayerEventRequest(BaseModel):
+    """Request genérico para eventos que requieren elegir un jugador objetivo."""
+    player_id: int          # jugador que jugó el evento
+    game_id: int
+    target_player_id: int   # jugador objetivo
+    
 class ChooseSetRequest(BaseModel):
     player_id: int
     game_id: int  
