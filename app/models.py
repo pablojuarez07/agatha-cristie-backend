@@ -70,6 +70,7 @@ class Game(Base):
     min_players = Column(Integer, nullable=False)
     host_id = Column(Integer, ForeignKey("player.player_id"), nullable=True)
     turn_player_id = Column(Integer, ForeignKey("player.player_id"), nullable=True)
+    event_active = Column(String(100), nullable=True)
     
     players = relationship("Player", back_populates="game", foreign_keys=[Player.game_id])
     cards = relationship("Card", back_populates="game", foreign_keys=[Card.game_id])

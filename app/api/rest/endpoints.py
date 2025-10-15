@@ -102,25 +102,26 @@ async def jugar_carta(play_request: PlayCardRequest, db: db_dependency):
             detail=f"Error interno del servidor: {str(e)}"
         )
 
-@router.put("/elegir_jugador_detectives", response_model=dict, status_code=status.HTTP_200_OK)
+@router.put("/elegir_jugador_set", response_model=dict, status_code=status.HTTP_200_OK)
 async def detectives_choose_player(body: ChoosePlayerRequest, db: db_dependency):
     """
     Completa la acción de un set de detectives que requiere elegir jugador.
     """
     return await choose_player_logic(body.model_dump(), db)
 
-@router.put("/elegir_secreto_detectives", response_model=dict, status_code=status.HTTP_200_OK)
+@router.put("/elegir_secreto_set", response_model=dict, status_code=status.HTTP_200_OK)
 async def detectives_choose_secret(body: ChooseSecretRequest, db: db_dependency):
     """
     Completa la acción de un set de detectives que requiere elegir secreto.
     """
     return await choose_secret_logic(body.model_dump(), db)
 
-@router.put("/elegir_set_detectives", response_model=dict, status_code=status.HTTP_200_OK)
+"""
+@router.put("/elegir_set", response_model=dict, status_code=status.HTTP_200_OK)
 async def detectives_choose_set(body: ChooseSetRequest, db: db_dependency):
-    """
+    
     Completa la acción de Ariadne Oliver eligiendo un set objetivo al cual agregarse.
-    """
+
     try:
         return await choose_set_logic(body.model_dump(), db)
     except HTTPException:
@@ -130,3 +131,4 @@ async def detectives_choose_set(body: ChooseSetRequest, db: db_dependency):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error interno del servidor: {str(e)}"
         )
+"""
