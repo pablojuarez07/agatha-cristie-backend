@@ -928,6 +928,14 @@ async def choose_player_logic(choose_data: Dict, db) -> Dict:
         # marcar set como usado (las cartas quedan asociadas al set en mesa)
         db.commit()
         
+        detective_code = detective_set.detective_type
+        detective_names = {
+            "7": "Hercule Poirot", "8": "Miss Marple", "9": "Mr Satterthwaite",
+            "10": "Parker Pyne", "11": "Lady Eileen Brent", "12": "Tommy Beresford",
+            "13": "Tuppence Beresford", "12_13": "Tommy & Tuppence Beresford"
+        }
+        detective_name = detective_names.get(detective_code, detective_code)
+        
         # No marcamos played aún; devolvemos instrucción para el cliente
         ws_payload = {
             "titulo": "elegir_secreto_set",
@@ -935,6 +943,8 @@ async def choose_player_logic(choose_data: Dict, db) -> Dict:
                 "game_id": game_id,
                 "action_name": "elegir_secreto_set",
                 "actor_player_id": player_id,
+                "target_player_id": target_player_id,
+                "set_name": detective_name,
                 "set_id": detective_set.set_id,
                 "secrets": secrets_payload
                 }
