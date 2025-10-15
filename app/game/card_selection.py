@@ -152,21 +152,41 @@ class CardSelectionService:
         }
 
         # Broadcast del resultado - usar los diccionarios
-        ws_payload = {
-            "titulo": "jugador_repone",
-            "datos": {
-                "game_id": game_id,
-                "player_id": player_id,
-                "new_player_hand": updated_hand_dicts,
-                "remaining": None
+        discarded_cards = (
+                self._db.query(Card)
+                .join(Deck, Card.card_id == Deck.card_id)
+                .filter(
+                    Deck.game_id == game_id,
+                    Deck.discarded == True,
+                    Deck.position_discard.isnot(None)
+                )
+                .order_by(Deck.position_discard.asc())
+                .all()
+            )
+            
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description
             }
-        }
-
+            for card in discarded_cards
+        ]
+            
         game = self._db.query(Game).filter(Game.game_id == game_id).first()
         game.event_active = None
         self._db.commit()
-
-        await manager.broadcast(ws_payload, str(game_id))
+        
+        await manager.broadcast({
+                "titulo": "jugador_descarta",
+                "datos": {
+                    "player_id": player_id,
+                    "game_id": game_id,
+                    "discarded_cards": discarded_cards_serializable,
+                    "remaining_hand": updated_hand_dicts,
+                }
+            }, str(game_id))
 
         """
         "titulo": "accion_evento",
