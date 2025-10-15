@@ -10,7 +10,6 @@ from app.game.services import GameService
 from app.player.services import PlayerService
 from app.schemas import *
 from datetime import date
-from app.detectives.handlers import DETECTIVE_HANDLERS, handle_not_implemented
 import random
 
 HAND_SIZE = 5
