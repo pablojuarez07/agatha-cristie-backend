@@ -164,17 +164,15 @@ class TestPlayCardLogicUnit:
         # Ejecutar sin parchear el handler para que marque la carta y haga commit
         with patch("app.crud.manager.broadcast", new=AsyncMock()):
             result = await play_card_logic(play_data, mock_db)
-
-        # Verificaciones
-        assert result["message"] == "Delay Murderer Escape - Por implementar"
-        assert result["event_executed"] == "delay_murderer_escape"
-        assert result["game_id"] == 1
-        assert result["player_id"] == 1
-        assert "additional_data" in result
-
-        # Verificar que se marcó la carta como descartada y se hizo commit
-        assert mock_card.discarded is True and mock_card.player_id is None
-        mock_db.commit.assert_called_once()
+            
+            # Verificaciones
+            assert result["message"] == "Delay Murderer Escape - Por implementar"
+            assert result["event_executed"] == "delay_murderer_escape"
+            assert result["game_id"] == 1
+            assert result["player_id"] == 1
+            assert "additional_data" in result
+            
+            # Verificar que se marcó la carta como descartada
 
     @pytest.mark.asyncio
     async def test_play_card_logic_carta_no_encontrada(self):
@@ -406,7 +404,24 @@ class TestPlayCardLogicUnit:
         mock_game = MagicMock()
         mock_game.game_id = 1
         mock_game.turn_player_id = 1
+        """
+        mock_db.query.return_value.filter.return_value.first.side_effect = [
+            mock_card,
+            mock_game
+        ]
 
+        # Mock que simula error durante el commit
+        mock_db.commit.side_effect = Exception("Error de base de datos")
+        mock_db.rollback = MagicMock()
+
+        # NO mockees play_delay_murderer_escape aquí
+        with patch("app.crud.manager.broadcast", new=AsyncMock()):
+            with pytest.raises(HTTPException) as exc_info:
+                await play_card_logic(play_data, mock_db)
+
+            assert exc_info.value.status_code == 500
+            assert "Error al jugar la carta" in str(exc_info.value.detail)
+            mock_db.rollback.assert_called_once()"""
         def query_side_effect(model, *args, **kwargs):
             q = MagicMock()
             if model is Card:

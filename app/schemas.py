@@ -102,6 +102,22 @@ class DraftCard(BaseModel):
     description: str
     card_type: str
 
+class CardSelectionRequest(BaseModel):
+    player_id: int
+    game_id: int
+    selected_card_id: int
+    event_name: str = "card_selection"
+    event_card_id: Optional[int] = None
+    available_cards: Optional[List[CardBase]] = None
+
+class CardSelectionResponse(BaseModel):
+    message: str
+    game_id: int
+    player_id: int
+    selected_card: CardBase
+    remaining_hand: List[CardBase]
+    discarded_cards: List[CardBase]
+
 # Schema para representar un Set completo
 class DetectiveSetResponse(BaseModel):
     model_config = {"from_attributes": True}
