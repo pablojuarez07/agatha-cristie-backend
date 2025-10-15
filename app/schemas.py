@@ -135,7 +135,7 @@ class PlayCardRequest(BaseModel):
     player_id: int
     game_id: int
     card_ids: Optional[List[int]] = None  # Para crear set
-    target_set_id: Optional[int] = None
+    #target_set_id: Optional[int] = None
 
 # Para completar acciones
 class ChoosePlayerRequest(BaseModel):

@@ -903,7 +903,7 @@ async def choose_player_logic(choose_data: Dict, db) -> Dict:
                 "set_id": set_id,
                 "owner_player_id": player_id,
                 "target_player_id": target_player_id,
-                "action_type": "choose_secret"
+                "action_type": "elegir_secreto_set"
             }
         }
             
@@ -937,7 +937,7 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
         card_ids = [sc.card_id for sc in set_cards]
         cards_in_set = db.query(Card).filter(Card.card_id.in_(card_ids)).all()
         
-        has_harley_quin = any(c.card_description == "14" for c in cards_in_set)
+        has_harley_quin = any(c.description == "14" for c in cards_in_set)
         
         if detective_set.detective_type in ["11", "12", "13", "12_13"]: # CASOS DE ELEGIR_JUGADOR + ELEGIR_SECRETO
             
