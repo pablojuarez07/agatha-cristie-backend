@@ -1572,23 +1572,191 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
 # FUNCIONES PARA CADA EVENTO
 
 async def play_delay_murderer_escape(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    card = db.query(Card).filter(
+    """Implementación de la carta Delay The Murderer Escape"""
+    try:
+        # Obtener la carta de evento
+        event_card = db.query(Card).filter(
             Card.card_id == card_id,
+            Card.player_id == player_id,
+            Card.game_id == game_id,
             Card.discarded == False
         ).first()
-    
-    card.discarded = True
-    card.player_id = None
-    try:
+        
+        if not event_card:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Carta no encontrada"
+            )
+
+        # Obtener las últimas 5 cartas del mazo de descarte (las que tienen mayor position_discard)
+        discarded_cards_query = (
+            db.query(Deck, Card)
+            .join(Card, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None)
+            )
+            .order_by(Deck.position_discard.desc())
+            .limit(5)
+        )
+
+        discarded_rows = discarded_cards_query.all()
+        
+        if not discarded_rows:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No hay cartas en el mazo de descarte para mover"
+            )
+
+        # Calcular cuántas cartas vamos a mover (máximo 5)
+        cards_to_move = min(5, len(discarded_rows))
+        moved_cards = discarded_rows[:cards_to_move]
+
+        # Obtener la posición más baja actual en el mazo regular para insertar al principio
+        min_regular_pos = db.query(Deck.position_regular).filter(
+            Deck.game_id == game_id,
+            Deck.position_regular.isnot(None)
+        ).order_by(Deck.position_regular.asc()).first()
+        
+        # Si hay cartas en el mazo regular, necesitamos hacer espacio insertando antes de la primera
+        if min_regular_pos and min_regular_pos[0] is not None:
+            # Calcular la nueva posición inicial (antes de la posición más baja actual)
+            new_start_position = min_regular_pos[0] - cards_to_move
+            
+            # Mover todas las cartas existentes hacia abajo para hacer espacio
+            existing_regular_cards = db.query(Deck).filter(
+                Deck.game_id == game_id,
+                Deck.position_regular.isnot(None)
+            ).all()
+            
+            for deck_row in existing_regular_cards:
+                deck_row.position_regular += cards_to_move
+            
+            start_position = new_start_position
+        else:
+            # Si no hay cartas en el mazo regular, empezar desde 1
+            start_position = 1
+
+        # Mover las cartas del descarte al principio del mazo regular
+        moved_card_ids = []
+        current_position = start_position
+        
+        for deck_row, card in moved_cards:
+            # Quitar del descarte
+            deck_row.discarded = False
+            deck_row.position_discard = None
+            deck_row.taken = False
+            deck_row.draft = False
+            
+            # Agregar al principio del mazo regular
+            deck_row.position_regular = current_position
+            
+            # Actualizar el estado de la carta
+            card.discarded = False
+            card.player_id = None
+            
+            moved_card_ids.append(card.card_id)
+            current_position += 1
+
+        # Eliminar la carta de evento del juego completamente
+        # Primero eliminar cualquier referencia en Deck
+        event_deck_row = db.query(Deck).filter(
+            Deck.game_id == game_id,
+            Deck.card_id == card_id
+        ).first()
+        
+        if event_deck_row:
+            db.delete(event_deck_row)
+        
+        # Luego eliminar la carta misma
+        db.delete(event_card)
+
         db.commit()
+
+        # Obtener información actualizada para el broadcast
+        # Mano actualizada del jugador
+        player_hand_cards = db.query(Card).filter(
+            Card.game_id == game_id,
+            Card.player_id == player_id,
+            Card.discarded.is_(False),
+        ).all()
+        
+        player_remaining_hand = [
+            {
+                "card_id": c.card_id, 
+                "card_type": c.card_type, 
+                "description": c.description
+            }
+            for c in player_hand_cards
+        ]
+
+        # Cartas descartadas actualizadas
+        discarded_cards_after = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None)
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+        )
+        
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description
+            }
+            for card in discarded_cards_after
+        ]
+
+        # Información del mazo regular actualizado
+        regular_cards_count = db.query(Deck).filter(
+            Deck.game_id == game_id,
+            Deck.discarded == False,
+            Deck.taken == False,
+            Deck.draft == False,
+            Deck.position_regular.isnot(None)
+        ).count()
+
+        # Broadcast del resultado
+        await manager.broadcast({
+            "titulo": "delay_murderer_escape_jugada",
+            "datos": {
+                "game_id": game_id,
+                "player_id": player_id,
+                "moved_card_count": cards_to_move,
+                "moved_card_ids": moved_card_ids,
+                "remaining_discarded": len(discarded_cards_after),
+                "remaining_regular": regular_cards_count,
+                "player_remaining_hand": player_remaining_hand,
+                "discarded_cards": discarded_cards_serializable
+            }
+        }, str(game_id))
+
+        return {
+            "event_name": "delay_murderer_escape",
+            "message": f"Delay The Murderer Escape: Se movieron {cards_to_move} cartas del descarte al principio del mazo regular",
+            "additional_data": {
+                "moved_card_count": cards_to_move,
+                "moved_card_ids": moved_card_ids,
+                "remaining_discarded": len(discarded_cards_after),
+                "remaining_regular": regular_cards_count
+            }
+        }
+
+    except HTTPException:
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(
-            status_code=500,
-            detail=f"Error al jugar la carta: {str(e)}"
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al jugar Delay The Murderer Escape: {str(e)}"
         )
-
-    return {"event_name": "delay_murderer_escape", "message": "Delay Murderer Escape - Por implementar"}
 
 async def play_another_victim(player_id: int, game_id: int, card_id: int, db) -> Dict:
     card = db.query(Card).filter(
