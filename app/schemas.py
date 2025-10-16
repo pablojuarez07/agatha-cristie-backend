@@ -165,6 +165,8 @@ class ChooseSecretRequest(BaseModel):
     game_id: int  
     set_id: int              # ID del set a usar
     secret_id: int          # Secreto elegido
+    from_another_victim: Optional[bool] = False  # NUEVO
+    event_card_id: Optional[int] = None  # NUEVO
 
 class PlayCardResponse(BaseModel):
     message: str
@@ -184,3 +186,9 @@ class ChooseSetRequest(BaseModel):
     game_id: int  
     card_id: int              # ID de la carta Ariadne Oliver
     target_set_id: int        # ID del set al que se quiere agregar
+
+class ChooseSetEventRequest(BaseModel):
+    player_id: int
+    game_id: int
+    set_id: int  # ID del set a robar
+    card_id: int

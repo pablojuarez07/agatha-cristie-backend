@@ -145,23 +145,19 @@ async def event_choose_player(body: ChoosePlayerEventRequest, db: db_dependency)
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error interno del servidor: {str(e)}"
         )
-        
-"""
-@router.put("/elegir_set", response_model=dict, status_code=status.HTTP_200_OK)
-async def detectives_choose_set(body: ChooseSetRequest, db: db_dependency):
-    
-    Completa la acción de Ariadne Oliver eligiendo un set objetivo al cual agregarse.
 
+@router.put("/elegir_set_evento", response_model=dict, status_code=status.HTTP_200_OK)
+async def event_choose_set(body: ChooseSetEventRequest, db: db_dependency):
+    """
+    Completa la acción de Another Victim eligiendo un set objetivo.
+    """
     try:
-        return await choose_set_logic(body.model_dump(), db)
+        return await choose_set_event_logic(body.model_dump(), db)
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al seleccionar carta: {str(e)}"
-        )
             detail=f"Error interno del servidor: {str(e)}"
         )
-        )
-"""
+        

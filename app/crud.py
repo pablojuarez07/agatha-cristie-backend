@@ -1013,6 +1013,11 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             game = db.query(Game).filter(Game.game_id == game_id).first() 
             game.event_active = None
             db.commit()
+            
+            if choose_data.get("from_another_victim") and choose_data.get("event_card_id"):
+                await _discard_event_card(game_id, choose_data["event_card_id"], db)
+                db.commit()
+            
             await manager.broadcast({
                 "titulo": "revelar_secreto",
                 "datos": {
@@ -1086,6 +1091,10 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             game = db.query(Game).filter(Game.game_id == game_id).first()
             game.event_active = None
             db.commit()
+            
+            if choose_data.get("from_another_victim") and choose_data.get("event_card_id"):
+                await _discard_event_card(game_id, choose_data["event_card_id"], db)
+                db.commit()
 
             # Sin Harley: solo revelar
             return {
@@ -1109,6 +1118,10 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             game = db.query(Game).filter(Game.game_id == game_id).first() 
             game.event_active = None
             db.commit()
+            
+            if choose_data.get("from_another_victim") and choose_data.get("event_card_id"):
+                await _discard_event_card(game_id, choose_data["event_card_id"], db)
+                db.commit()
             
             await manager.broadcast({
                 "titulo": "ocultar_secreto",
@@ -1144,6 +1157,10 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             game = db.query(Game).filter(Game.game_id == game_id).first() 
             game.event_active = None
             db.commit()
+            
+            if choose_data.get("from_another_victim") and choose_data.get("event_card_id"):
+                await _discard_event_card(game_id, choose_data["event_card_id"], db)
+                db.commit()
             
             await manager.broadcast({
                 "titulo": "revelar_secreto",
@@ -1544,23 +1561,216 @@ async def play_delay_murderer_escape(player_id: int, game_id: int, card_id: int,
     return {"event_name": "delay_murderer_escape", "message": "Delay Murderer Escape - Por implementar"}
 
 async def play_another_victim(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    card = db.query(Card).filter(
+    """
+    Another Victim: Roba un set completo de otro jugador y ejecuta su efecto
+    """
+    try:
+        
+        card = db.query(Card).filter(
             Card.card_id == card_id,
+            Card.player_id == player_id,
+            Card.game_id == game_id,
             Card.discarded == False
         ).first()
-    
-    card.discarded = True
-    card.player_id = None
+        
+        if not card:
+            raise HTTPException(
+                status_code=404,
+                detail="Carta no encontrada"
+            )
 
-    try:
+        
+        # Obtener todos los sets completos de otros jugadores
+        sets = db.query(Sets).filter(
+            Sets.game_id == game_id,
+            Sets.player_id != player_id,
+            Sets.status == "played"
+        ).all()
+
+        if not sets:
+            return {
+                "event_name": "another_victim",
+                "message": "No hay sets disponibles para robar",
+                "additional_data": {}
+            }
+
+        # Preparar la lista de sets para enviar al frontend
+        sets_payload = []
+        for s in sets:
+            # Obtener las cartas del set para mostrar información
+            set_cards = db.query(SetCards).filter(SetCards.set_id == s.set_id).all()
+            card_ids = [sc.card_id for sc in set_cards]
+            cards = db.query(Card).filter(Card.card_id.in_(card_ids)).all()
+            detective_name = {
+                "7": "Hercule Poirot", "8": "Miss Marple", "9": "Mr Satterthwaite",
+                "10": "Parker Pyne", "11": "Lady Eileen Brent", "12": "Tommy Beresford",
+                "13": "Tuppence Beresford", "12_13": "Tommy & Tuppence Beresford"
+            }.get(s.detective_type, s.detective_type)
+
+            sets_payload.append({
+                "set_id": s.set_id,
+                "detective_type": s.detective_type,
+                "detective_name": detective_name,
+                "owner_player_id": s.player_id,
+                "owner_player_name": db.query(Player).filter(Player.player_id == s.player_id).first().name,
+                "cards": [{"card_id": c.card_id, "description": c.description} for c in cards]
+            })
+
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        game.event_active = "Another Victim"
         db.commit()
+
+        # Enviar WebSocket para que el jugador elija un set
+        await manager.broadcast({
+            "titulo": "elegir_set",
+            "datos": {
+                "game_id": game_id,
+                "event_name": game.event_active,
+                "actor_player_id": player_id,
+                "card_id": card_id,
+                "sets": sets_payload
+            }
+        }, str(game_id))
+
+        return {
+            "event_name": "another_victim",
+            "message": "Elige un set para robar",
+            "additional_data": {
+                "game_id": game_id,
+                "player_id": player_id,
+                "event_name": game.event_active,
+                "action_type": "choose_set",
+                "card_id": card_id,
+            }
+        }
+
     except Exception as e:
         db.rollback()
         raise HTTPException(
-            status_code=500,
-            detail=f"Error al jugar la carta: {str(e)}"
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error en Another Victim: {str(e)}"
         )
-    return {"event_name": "another_victim", "message": "Another Victim - Por implementar"}
+
+async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
+    """
+    Procesa la elección de set para Another Victim
+    """
+    try:
+        player_id = choose_data["player_id"]
+        game_id = choose_data["game_id"]
+        set_id = choose_data["set_id"]
+        card_id = choose_data["card_id"]
+
+        # Validar que el set existe y es de otro jugador
+        detective_set = db.query(Sets).filter(
+            Sets.set_id == set_id,
+            Sets.game_id == game_id,
+            Sets.player_id != player_id,
+            Sets.status == "played"
+        ).first()
+
+        if not detective_set:
+            raise HTTPException(status_code=404, detail="Set no encontrado o no disponible")
+
+        # Transferir el set al jugador actual
+        detective_set.status = "complete"
+        original_owner = detective_set.player_id
+        detective_set.player_id = player_id
+
+        # Obtener las cartas del set
+        set_cards = db.query(SetCards).filter(SetCards.set_id == set_id).all()
+        card_ids = [sc.card_id for sc in set_cards]
+        cards = db.query(Card).filter(Card.card_id.in_(card_ids)).all()
+
+        # Determinar el tipo de acción del set
+        detective_code = detective_set.detective_type
+        action_type = None
+        if detective_code in {"7", "8", "10"}:
+            action_type = "elegir_secreto_set"
+        elif detective_code in {"9", "11", "12", "13", "12_13"}:
+            action_type = "elegir_jugador_set"
+
+        # Preparar los datos para la acción
+        detective_names = {
+            "7": "Hercule Poirot", "8": "Miss Marple", "9": "Mr Satterthwaite",
+            "10": "Parker Pyne", "11": "Lady Eileen Brent", "12": "Tommy Beresford",
+            "13": "Tuppence Beresford", "12_13": "Tommy & Tuppence Beresford"
+        }
+        detective_name = detective_names.get(detective_code, detective_code)
+
+        # Actualizar el evento activo en la partida
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        game.event_active = detective_name
+
+        db.commit()
+
+        # Enviar WebSocket para que el jugador realice la acción correspondiente
+        if action_type == "elegir_jugador_set":
+            players = db.query(Player).filter(
+                Player.game_id == game_id,
+                Player.player_id != player_id
+            ).all()
+            players_payload = [
+                {"player_id": p.player_id, "name": p.name}
+                for p in players
+            ]
+            ws_payload = {
+                "titulo": action_type,
+                "datos": {
+                    "game_id": game_id,
+                    "action_name": action_type,
+                    "actor_player_id": player_id,
+                    "set_id": detective_set.set_id,
+                    "set_name": detective_name,
+                    "players": players_payload
+                }
+            }
+        elif action_type == "elegir_secreto_set":
+            secrets = db.query(Secret).filter(
+                Secret.game_id == game_id
+            ).all()
+            secrets_payload = [
+                {"secret_id": s.secret_id, "description": s.description, "player_id": s.player_id, "revealed": s.revealed}
+                for s in secrets
+            ]
+            ws_payload = {
+                "titulo": action_type,
+                "datos": {
+                    "game_id": game_id,
+                    "action_name": action_type,
+                    "actor_player_id": player_id,
+                    "set_id": detective_set.set_id,
+                    "set_name": detective_name,
+                    "from_another_victim": True,
+                    "event_card_id": card_id,
+                    "secrets": secrets_payload
+                }
+            }
+        else:
+            exception = Exception("Tipo de acción desconocido")
+            raise exception
+
+        await manager.broadcast(jsonable_encoder(ws_payload), str(game_id))
+
+        return {
+            "message": f"Set de {detective_name} robado - Elige objetivo",
+            "event_executed": "another_victim",
+            "game_id": game_id,
+            "player_id": player_id,
+            "card_id": card_id,
+            "additional_data": {
+                "set_id": detective_set.set_id,
+                "detective_type": detective_name,
+                "action_type": action_type,
+                "original_owner": original_owner
+            }
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al elegir set: {str(e)}")
 
 async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id: int, db) -> Dict:
     card = db.query(Card).filter(
@@ -2331,3 +2541,39 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al completar la selección de jugador: {str(e)}")
+
+async def _discard_event_card(game_id: int, card_id: int, db) -> None:
+    """Descarta una carta de evento y la registra en Deck"""
+    card = db.query(Card).filter(
+        Card.card_id == card_id,
+        Card.game_id == game_id
+    ).first()
+    
+    if card:
+        card.discarded = True
+        card.player_id = None
+
+        max_pos = db.query(Deck.position_discard).filter(
+            Deck.game_id == game_id
+        ).order_by(Deck.position_discard.desc()).first()
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        deck_row = (
+            db.query(Deck)
+            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
+            .first()
+        )
+        if deck_row:
+            deck_row.position_regular = None
+            deck_row.position_draft = None
+            deck_row.draft = False
+            deck_row.taken = False
+            deck_row.discarded = True
+            deck_row.position_discard = next_pos
+        else:
+            db.add(Deck(
+                game_id=game_id,
+                card_id=card_id,
+                position_discard=next_pos,
+                discarded=True
+            ))
