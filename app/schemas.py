@@ -194,6 +194,7 @@ class ChooseSetEventRequest(BaseModel):
     game_id: int
     set_id: int  # ID del set a robar
     card_id: int
+    
 class ElegirSecretoEventRequest(BaseModel):
     """Request para eventos que requieren elegir un secreto"""
     player_id: int
