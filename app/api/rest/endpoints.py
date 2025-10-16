@@ -3,7 +3,6 @@ from typing import List, Annotated
 from app import models
 from app.database import SessionLocal, engine, get_db
 from sqlalchemy.orm import Session
-from app.schemas import PlayerHandResponse
 from app.api.websocket.endpoints import manager # es para el websocket 
 from app.crud import *
 from app.schemas import *
@@ -145,7 +144,22 @@ async def event_choose_player(body: ChoosePlayerEventRequest, db: db_dependency)
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error interno del servidor: {str(e)}"
         )
-        
+    
+@router.put("/elegir_secreto_evento", response_model=dict, status_code=status.HTTP_200_OK)
+async def event_elegir_secreto(body: ElegirSecretoEventRequest, db: db_dependency):
+    """
+    Completa la acción de un evento que requiere robar un secreto (genérico).
+    """
+    try:
+        return await robar_secreto_event_logic(body.model_dump(), db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}"
+        )
+
 """
 @router.put("/elegir_set", response_model=dict, status_code=status.HTTP_200_OK)
 async def detectives_choose_set(body: ChooseSetRequest, db: db_dependency):
