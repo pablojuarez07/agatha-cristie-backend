@@ -1366,6 +1366,7 @@ async def _create_detective_set_logic(player_id: int, game_id: int, card_ids: Li
                 "action_name": action_type,
                 "actor_player_id": player_id,
                 "set_id": detective_set.set_id,
+                "set_name": detective_name,
                 "players": players_payload
                 }
             }
@@ -1377,6 +1378,7 @@ async def _create_detective_set_logic(player_id: int, game_id: int, card_ids: Li
                 "action_name": action_type,
                 "actor_player_id": player_id,
                 "set_id": detective_set.set_id,
+                "set_name": detective_name,
                 "secrets": secrets_payload
                 }
             }
@@ -1390,6 +1392,7 @@ async def _create_detective_set_logic(player_id: int, game_id: int, card_ids: Li
                 "game_id": game_id,
                 "player_id": player_id,
                 "set_id": detective_set.set_id,
+                "set_name": detective_name,
                 "set_cards": set_cards_payload,
                 "remaining_hand": remaining_hand_payload
             }
