@@ -607,6 +607,54 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Algunas cartas no son válidas para descartar"
             )
+            
+        # Si se descarta "Early Train To Paddington" (event '24'), se ejecuta su efecto
+        early_event_cards = [c for c in valid_cards if c.card_type == "event" and c.description == "24"]
+        for ev_card in early_event_cards:
+            # Ejecuta el evento: mueve 6 del mazo regular al descarte y elimina la carta del juego
+            await play_early_train_to_paddington(player_id, game_id, ev_card.card_id, db)
+
+        # Excluir la(s) carta(s) 24 del flujo genérico (no van al descarte, fueron eliminadas)
+        valid_cards = [c for c in valid_cards if not (c.card_type == "event" and c.description == "24")]
+
+        # Si solo se descartó Early Train, devolvemos estado actualizado sin procesar nada más
+        if not valid_cards:
+            updated_hand = get_player_hand_logic(player_id, game_id, db)
+            discarded_cards = (
+                db.query(Card)
+                .join(Deck, Card.card_id == Deck.card_id)
+                .filter(
+                    Deck.game_id == game_id,
+                    Deck.discarded == True,
+                    Deck.position_discard.isnot(None)
+                )
+                .order_by(Deck.position_discard.asc())
+                .all()
+            )
+            discarded_cards_serializable = [
+                {
+                    "card_id": card.card_id,
+                    "game_id": card.game_id,
+                    "card_type": card.card_type,
+                    "description": card.description
+                }
+                for card in discarded_cards
+            ]
+            await manager.broadcast({
+                "titulo": "jugador_descarta",
+                "datos": {
+                    "player_id": player_id,
+                    "game_id": game_id,
+                    "discarded_cards": discarded_cards_serializable,
+                    "remaining_hand": updated_hand["hand"],
+                }
+            }, str(game_id))
+            return {
+                "player_id": player_id,
+                "game_id": game_id,
+                "remaining_hand": updated_hand["hand"],
+                "discarded_cards": discarded_cards_serializable
+            }
 
         # Marcar las cartas como descartadas
         for card in valid_cards:
@@ -1808,23 +1856,126 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
         )
 
 async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    card = db.query(Card).filter(
-            Card.card_id == card_id,
-            Card.discarded == False
-        ).first()
-    
-    card.discarded = True
-    card.player_id = None
-
     try:
+        # Notificar al front que debe elegir un jugador objetivo
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        game.event_active = "Early Train To Paddington"
         db.commit()
+        
+        # 1) Calcular siguiente posición de descarte
+        max_pos = db.query(Deck.position_discard)\
+            .filter(Deck.game_id == game_id)\
+            .order_by(Deck.position_discard.desc())\
+            .first()
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        # 2) Tomar hasta 6 cartas del mazo regular (no tomadas, no en draft, no descartadas)
+        top_rows = (
+            db.query(Deck, Card)
+            .join(Card, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded.is_(False),
+                Deck.taken.is_(False),
+                Deck.draft.is_(False),
+                Deck.position_regular.isnot(None),
+            )
+            .order_by(Deck.position_regular.asc())
+            .limit(6)
+            .all()
+        )
+
+        moved_count = 0
+        for d, c in top_rows:
+            # Mover al mazo de descarte
+            d.position_regular = None
+            d.position_discard = next_pos
+            d.discarded = True
+            d.taken = False
+            d.draft = False
+            # Marcar la carta como descartada (aunque no estuviera en mano)
+            c.discarded = True
+            next_pos += 1
+            moved_count += 1
+
+        db.commit()
+        
+        # Obtener todas las cartas descartadas del jugador desde la base de datos
+        discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None)
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+        )
+        
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description
+            }
+            for card in discarded_cards
+        ]
+        
+        # 3) Eliminar la carta de evento del juego (no va al descarte)
+        ev = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.game_id == game_id
+        ).first()
+        if ev:
+            ev_deck = db.query(Deck).filter(
+                Deck.game_id == game_id,
+                Deck.card_id == ev.card_id
+            ).first()
+            if ev_deck:
+                db.delete(ev_deck)
+            db.delete(ev)
+        
+        # 6) Mano del player (ya sin la carta de evento)
+        player_hand_cards = db.query(Card).filter(
+            Card.game_id == game_id,
+            Card.player_id == player_id,
+            Card.discarded.is_(False),
+        ).all()
+        player_remaining_hand = [
+            {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+            for c in player_hand_cards
+        ]
+        
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        game.event_active = None
+        db.commit()
+        
+        await manager.broadcast({
+            "titulo": "jugador_descarta",
+            "datos": {
+                "player_id": player_id,
+                "game_id": game_id,
+                "discarded_cards": discarded_cards_serializable,
+                "remaining_hand": player_remaining_hand,
+            }
+        }, str(game_id))
+        
+        return {
+            "event_name": "Early Train To Paddington",
+            "player_id": player_id,
+            "game_id": game_id,
+            "discarded_cards": discarded_cards_serializable,
+            "remaining_hand": player_remaining_hand
+        }
+        
     except Exception as e:
         db.rollback()
         raise HTTPException(
             status_code=500,
             detail=f"Error al jugar la carta: {str(e)}"
         )
-    return {"event_name": "early_train_to_paddington", "message": "Early Train To Paddington - Por implementar"}
 
 async def play_cards_off_the_table(player_id: int, game_id: int, card_id: int, db) -> Dict:
 
