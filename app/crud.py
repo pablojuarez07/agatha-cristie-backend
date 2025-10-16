@@ -607,6 +607,54 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Algunas cartas no son válidas para descartar"
             )
+            
+        # Si se descarta "Early Train To Paddington" (event '24'), se ejecuta su efecto
+        early_event_cards = [c for c in valid_cards if c.card_type == "event" and c.description == "24"]
+        for ev_card in early_event_cards:
+            # Ejecuta el evento: mueve 6 del mazo regular al descarte y elimina la carta del juego
+            await play_early_train_to_paddington(player_id, game_id, ev_card.card_id, db)
+
+        # Excluir la(s) carta(s) 24 del flujo genérico (no van al descarte, fueron eliminadas)
+        valid_cards = [c for c in valid_cards if not (c.card_type == "event" and c.description == "24")]
+
+        # Si solo se descartó Early Train, devolvemos estado actualizado sin procesar nada más
+        if not valid_cards:
+            updated_hand = get_player_hand_logic(player_id, game_id, db)
+            discarded_cards = (
+                db.query(Card)
+                .join(Deck, Card.card_id == Deck.card_id)
+                .filter(
+                    Deck.game_id == game_id,
+                    Deck.discarded == True,
+                    Deck.position_discard.isnot(None)
+                )
+                .order_by(Deck.position_discard.asc())
+                .all()
+            )
+            discarded_cards_serializable = [
+                {
+                    "card_id": card.card_id,
+                    "game_id": card.game_id,
+                    "card_type": card.card_type,
+                    "description": card.description
+                }
+                for card in discarded_cards
+            ]
+            await manager.broadcast({
+                "titulo": "jugador_descarta",
+                "datos": {
+                    "player_id": player_id,
+                    "game_id": game_id,
+                    "discarded_cards": discarded_cards_serializable,
+                    "remaining_hand": updated_hand["hand"],
+                }
+            }, str(game_id))
+            return {
+                "player_id": player_id,
+                "game_id": game_id,
+                "remaining_hand": updated_hand["hand"],
+                "discarded_cards": discarded_cards_serializable
+            }
 
         # Marcar las cartas como descartadas
         for card in valid_cards:
@@ -1214,7 +1262,6 @@ async def choose_set_logic(choose_data: Dict, db) -> Dict:
         raise HTTPException(status_code=500, detail=f"Error al elegir set: {str(e)}")
 """
 
-
 # gestor de gestores
 async def play_card_logic(play_data: Dict, db) -> Dict:
     """
@@ -1773,42 +1820,372 @@ async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
         raise HTTPException(status_code=500, detail=f"Error al elegir set: {str(e)}")
 
 async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    card = db.query(Card).filter(
-            Card.card_id == card_id,
-            Card.discarded == False
-        ).first()
-    
-    card.discarded = True
-    card.player_id = None
-
+    """Implementación de la carta And Then There Was One More"""
     try:
+        # Obtener la partida y validar
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+        
+        # Obtener todos los secretos revelados de la partida
+        revealed_secrets = db.query(Secret).filter(
+            Secret.game_id == game_id,
+            Secret.revealed == True
+        ).all()
+        
+        if not revealed_secrets:
+            raise HTTPException(
+                status_code=400,
+                detail="No hay secretos revelados para seleccionar"
+            )
+        
+        # Preparar payload de secretos disponibles
+        secrets_payload = [
+            {
+                "secret_id": s.secret_id,
+                "description": s.description,
+                "player_id": s.player_id,
+                "revealed": s.revealed
+            }
+            for s in revealed_secrets
+        ]
+        
+        # Marcar evento activo
+        game.event_active = "and_then_there_was_one_more"
         db.commit()
+        
+        # Enviar WebSocket para elegir secreto
+        await manager.broadcast({
+            "titulo": "elegir_secreto_evento",
+            "datos": {
+                "game_id": game_id,
+                "event_name": game.event_active,
+                "actor_player_id": player_id,
+                "event_card_id": card_id,
+                "secrets": secrets_payload
+            }
+        }, str(game_id))
+        
+        return {
+            "event_name": "and_then_there_was_one_more",
+            "message": "Elige un secreto revelado para ocultar y reassignar",
+            "additional_data": {
+                "available_secrets": secrets_payload
+            }
+        }
+        
+    except HTTPException:
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(
             status_code=500,
-            detail=f"Error al jugar la carta: {str(e)}"
+            detail=f"Error al jugar And Then There Was One More: {str(e)}"
         )
-    return {"event_name": "and_then_there_was_one_more", "message": "And Then There Was One More - Por implementar"}
+
+async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secret_id: int, target_player_id: int, event_card_id: int, db) -> Dict:
+    """Aplica el efecto completo de And Then There Was One More"""
+    try:
+        # Obtener el secreto
+        secret = db.query(Secret).filter(
+            Secret.secret_id == secret_id,
+            Secret.game_id == game_id
+        ).first()
+        
+        if not secret:
+            raise HTTPException(status_code=404, detail="Secreto no encontrado")
+
+        # Guardar jugador original para verificar desgracia social
+        original_player_id = secret.player_id
+
+        # Aplicar efecto: ocultar y reassignar secreto
+        secret.revealed = False
+        secret.player_id = target_player_id
+
+        # Verificar desgracia social para jugador original
+        original_player_secrets = db.query(Secret).filter(
+            Secret.game_id == game_id,
+            Secret.player_id == original_player_id
+        ).all()
+        
+        #original_desgracia_social = all(secret.revealed for secret in original_player_secrets)
+
+        # Verificar desgracia social para jugador objetivo
+        target_player_secrets = db.query(Secret).filter(
+            Secret.game_id == game_id,
+            Secret.player_id == target_player_id
+        ).all()
+        
+        #target_desgracia_social = all(secret.revealed for secret in target_player_secrets)
+
+        # Descarta la carta de evento
+        event_card = db.query(Card).filter(
+            Card.card_id == event_card_id,
+            Card.game_id == game_id
+        ).first()
+        
+        if event_card:
+            event_card.discarded = True
+            event_card.player_id = None
+            
+            # Registrar descarte en Deck
+            max_pos = db.query(Deck.position_discard).filter(
+                Deck.game_id == game_id
+            ).order_by(Deck.position_discard.desc()).first()
+            
+            next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+            deck_row = db.query(Deck).filter(
+                Deck.game_id == game_id, 
+                Deck.card_id == event_card_id
+            ).first()
+            
+            if deck_row:
+                deck_row.position_regular = None
+                deck_row.position_draft = None
+                deck_row.draft = False
+                deck_row.taken = False
+                deck_row.discarded = True
+                deck_row.position_discard = next_pos
+            else:
+                db.add(Deck(
+                    game_id=game_id,
+                    card_id=event_card_id,
+                    position_discard=next_pos,
+                    discarded=True
+                ))
+
+        db.commit()
+
+        discarded_cards = (
+        db.query(Card)
+        .join(Deck, Card.card_id == Deck.card_id)
+        .filter(
+            Deck.game_id == game_id,
+            Deck.discarded == True,
+            Deck.position_discard.isnot(None)
+        )
+        .order_by(Deck.position_discard.asc())
+        .all()
+    )
+    
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description
+            }
+            for card in discarded_cards
+        ]
+
+        actor_hand_cards = db.query(Card).filter(
+            Card.game_id == game_id,
+            Card.player_id == player_id,
+            Card.discarded.is_(False),
+        ).all()
+        actor_remaining_hand = [
+            {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+            for c in actor_hand_cards
+        ]
+        
+        await manager.broadcast({
+                "titulo": "jugador_descarta",
+                "datos": {
+                    "player_id": player_id,
+                    "game_id": game_id,
+                    "discarded_cards": discarded_cards_serializable,
+                    "remaining_hand": actor_remaining_hand,
+                }
+            }, str(game_id))
+
+        # Obtener información actualizada para broadcast
+        updated_secrets = db.query(Secret).filter(Secret.game_id == game_id).all()
+        secrets_payload = [
+            {
+                "secret_id": s.secret_id,
+                "player_id": s.player_id,
+                "revealed": s.revealed
+            }
+            for s in updated_secrets
+        ]
+
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        game.event_active = None
+        db.commit()
+
+        # Broadcast de actualización
+        await manager.broadcast({
+            "titulo": "robar_secreto_evento",
+            "datos": {
+                "game_id": game_id,
+                "secrets": secrets_payload
+            }
+        }, str(game_id))
+
+        # Broadcast de desgracia social si cambió
+        """
+        await manager.broadcast({
+            "titulo": "desgracia_social_actualizada",
+            "datos": {
+                "game_id": game_id,
+                "players": [
+                    {
+                        "player_id": original_player_id,
+                        "desgracia_social": original_desgracia_social
+                    },
+                    {
+                        "player_id": target_player_id,
+                        "desgracia_social": target_desgracia_social
+                    }
+                ]
+            }
+        }, str(game_id))
+        """
+        # Limpiar evento activo
+
+        return {
+            "message": "And Then There Was One More completado exitosamente",
+            "event_executed": "and_then_there_was_one_more",
+            "game_id": game_id,
+            "player_id": player_id,
+            "secret_id": secret_id,
+            "original_player_id": original_player_id,
+            "target_player_id": target_player_id
+            #"original_desgracia_social": original_desgracia_social,
+            #"target_desgracia_social": target_desgracia_social
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error al aplicar And Then There Was One More: {str(e)}"
+        )
 
 async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: int, db) -> Dict:
-    card = db.query(Card).filter(
-            Card.card_id == card_id,
-            Card.discarded == False
-        ).first()
-    
-    card.discarded = True
-    card.player_id = None
-
     try:
+        # Notificar al front que debe elegir un jugador objetivo
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        game.event_active = "Early Train To Paddington"
         db.commit()
+        
+        # 1) Calcular siguiente posición de descarte
+        max_pos = db.query(Deck.position_discard)\
+            .filter(Deck.game_id == game_id)\
+            .order_by(Deck.position_discard.desc())\
+            .first()
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        # 2) Tomar hasta 6 cartas del mazo regular (no tomadas, no en draft, no descartadas)
+        top_rows = (
+            db.query(Deck, Card)
+            .join(Card, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded.is_(False),
+                Deck.taken.is_(False),
+                Deck.draft.is_(False),
+                Deck.position_regular.isnot(None),
+            )
+            .order_by(Deck.position_regular.asc())
+            .limit(6)
+            .all()
+        )
+
+        moved_count = 0
+        for d, c in top_rows:
+            # Mover al mazo de descarte
+            d.position_regular = None
+            d.position_discard = next_pos
+            d.discarded = True
+            d.taken = False
+            d.draft = False
+            # Marcar la carta como descartada (aunque no estuviera en mano)
+            c.discarded = True
+            next_pos += 1
+            moved_count += 1
+
+        db.commit()
+        
+        # Obtener todas las cartas descartadas del jugador desde la base de datos
+        discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None)
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+        )
+        
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description
+            }
+            for card in discarded_cards
+        ]
+        
+        # 3) Eliminar la carta de evento del juego (no va al descarte)
+        ev = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.game_id == game_id
+        ).first()
+        if ev:
+            ev_deck = db.query(Deck).filter(
+                Deck.game_id == game_id,
+                Deck.card_id == ev.card_id
+            ).first()
+            if ev_deck:
+                db.delete(ev_deck)
+            db.delete(ev)
+        
+        # 6) Mano del player (ya sin la carta de evento)
+        player_hand_cards = db.query(Card).filter(
+            Card.game_id == game_id,
+            Card.player_id == player_id,
+            Card.discarded.is_(False),
+        ).all()
+        player_remaining_hand = [
+            {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+            for c in player_hand_cards
+        ]
+        
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        game.event_active = None
+        db.commit()
+        
+        await manager.broadcast({
+            "titulo": "jugador_descarta",
+            "datos": {
+                "player_id": player_id,
+                "game_id": game_id,
+                "discarded_cards": discarded_cards_serializable,
+                "remaining_hand": player_remaining_hand,
+            }
+        }, str(game_id))
+        
+        return {
+            "event_name": "Early Train To Paddington",
+            "player_id": player_id,
+            "game_id": game_id,
+            "discarded_cards": discarded_cards_serializable,
+            "remaining_hand": player_remaining_hand
+        }
+        
     except Exception as e:
         db.rollback()
         raise HTTPException(
             status_code=500,
             detail=f"Error al jugar la carta: {str(e)}"
         )
-    return {"event_name": "early_train_to_paddington", "message": "Early Train To Paddington - Por implementar"}
 
 async def play_cards_off_the_table(player_id: int, game_id: int, card_id: int, db) -> Dict:
 
@@ -2076,7 +2453,6 @@ async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -
             detail=f"Error en Look Into Ashes: {str(e)}"
         )
 
-    
 # Funciones auxiliares
 def create_secrets_for_game(game_id: int, db) -> None:
     
@@ -2505,6 +2881,7 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
         game_id = int(choose_data["game_id"])
         target_player_id = int(choose_data["target_player_id"])
         event_card_id = choose_data.get("event_card_id")
+        secret_id = choose_data.get("secret_id")  # Solo para And Then There Was One More
 
         # Validar que el juego y el jugador objetivo existen en esa partida
         game = db.query(Game).filter(Game.game_id == game_id).first()
@@ -2529,9 +2906,24 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
             ).first()
             if ev:
                 event_card_id = ev.card_id
+        elif event_name == "and_then_there_was_one_more_choose_player":
+            # Buscar carta And Then There Was One More en mano
+            ev = db.query(Card).filter(
+                Card.game_id == game_id,
+                Card.player_id == player_id,
+                Card.discarded.is_(False),
+                Card.card_type == "event", 
+                Card.description == "22",
+            ).first()
+            if ev:
+                event_card_id = ev.card_id
 
         if event_name == "Cards off the table":
             result = await _apply_cards_off_the_table(player_id, game_id, target_player_id, event_card_id, db)
+        elif event_name == "and_then_there_was_one_more_choose_player":
+            if not secret_id:
+                raise HTTPException(status_code=400, detail="Falta secret_id para completar el evento")
+            result = await _apply_and_then_there_was_one_more(player_id, game_id, secret_id, target_player_id, event_card_id, db)
         else:
             raise HTTPException(status_code=404, detail=f"Evento no soportado: {event_name}")
 
@@ -2577,3 +2969,191 @@ async def _discard_event_card(game_id: int, card_id: int, db) -> None:
                 position_discard=next_pos,
                 discarded=True
             ))
+async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
+    """Completa la acción de And Then There Was One More eligiendo secreto"""
+    try:
+        player_id = choose_data["player_id"]
+        game_id = choose_data["game_id"]
+        secret_id = choose_data["secret_id"]
+        event_card_id = choose_data.get("event_card_id")
+
+        # Validar que la partida existe
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+        # Validar que el secreto existe y está revelado
+        secret = db.query(Secret).filter(
+            Secret.secret_id == secret_id,
+            Secret.game_id == game_id,
+            Secret.revealed == True
+        ).first()
+        
+        if not secret:
+            raise HTTPException(
+                status_code=404, 
+                detail="Secreto no encontrado o no está revelado"
+            )
+
+        # Obtener jugador original del secreto
+        original_player_id = secret.player_id
+        
+        # Obtener todos los jugadores excepto el original para reassignar
+        players = db.query(Player).filter(
+            Player.game_id == game_id,
+            Player.player_id != original_player_id
+        ).all()
+        
+        players_payload = [
+            {
+                "player_id": p.player_id,
+                "name": p.name
+            }
+            for p in players
+        ]
+
+        # Marcar evento activo para siguiente paso
+        game.event_active = "and_then_there_was_one_more_choose_player"
+        db.commit()
+
+        # Enviar WebSocket para elegir jugador objetivo
+        await manager.broadcast({
+            "titulo": "elegir_jugador_evento",
+            "datos": {
+                "game_id": game_id,
+                "event_name": game.event_active,
+                "actor_player_id": player_id,
+                "event_card_id": event_card_id,
+                "secret_id": secret_id,
+                "players": players_payload
+            }
+        }, str(game_id))
+
+        return {
+            "message": "Secreto seleccionado, ahora elige un jugador objetivo",
+            "event_executed": "and_then_there_was_one_more_choose_player",
+            "game_id": game_id,
+            "player_id": player_id,
+            "secret_id": secret_id
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Error al elegir secreto: {str(e)}"
+        )
+
+async def _discard_event_card(game_id: int, card_id: int, db) -> None:
+    """Descarta una carta de evento y la registra en Deck"""
+    card = db.query(Card).filter(
+        Card.card_id == card_id,
+        Card.game_id == game_id
+    ).first()
+    
+    if card:
+        card.discarded = True
+        card.player_id = None
+
+        max_pos = db.query(Deck.position_discard).filter(
+            Deck.game_id == game_id
+        ).order_by(Deck.position_discard.desc()).first()
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        deck_row = (
+            db.query(Deck)
+            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
+            .first()
+        )
+        if deck_row:
+            deck_row.position_regular = None
+            deck_row.position_draft = None
+            deck_row.draft = False
+            deck_row.taken = False
+            deck_row.discarded = True
+            deck_row.position_discard = next_pos
+        else:
+            db.add(Deck(
+                game_id=game_id,
+                card_id=card_id,
+                position_discard=next_pos,
+                discarded=True
+            ))
+async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
+    """Completa la acción de And Then There Was One More eligiendo secreto"""
+    try:
+        player_id = choose_data["player_id"]
+        game_id = choose_data["game_id"]
+        secret_id = choose_data["secret_id"]
+        event_card_id = choose_data.get("event_card_id")
+
+        # Validar que la partida existe
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+        # Validar que el secreto existe y está revelado
+        secret = db.query(Secret).filter(
+            Secret.secret_id == secret_id,
+            Secret.game_id == game_id,
+            Secret.revealed == True
+        ).first()
+        
+        if not secret:
+            raise HTTPException(
+                status_code=404, 
+                detail="Secreto no encontrado o no está revelado"
+            )
+
+        # Obtener jugador original del secreto
+        original_player_id = secret.player_id
+        
+        # Obtener todos los jugadores excepto el original para reassignar
+        players = db.query(Player).filter(
+            Player.game_id == game_id,
+            Player.player_id != original_player_id
+        ).all()
+        
+        players_payload = [
+            {
+                "player_id": p.player_id,
+                "name": p.name
+            }
+            for p in players
+        ]
+
+        # Marcar evento activo para siguiente paso
+        game.event_active = "and_then_there_was_one_more_choose_player"
+        db.commit()
+
+        # Enviar WebSocket para elegir jugador objetivo
+        await manager.broadcast({
+            "titulo": "elegir_jugador_evento",
+            "datos": {
+                "game_id": game_id,
+                "event_name": game.event_active,
+                "actor_player_id": player_id,
+                "event_card_id": event_card_id,
+                "secret_id": secret_id,
+                "players": players_payload
+            }
+        }, str(game_id))
+
+        return {
+            "message": "Secreto seleccionado, ahora elige un jugador objetivo",
+            "event_executed": "and_then_there_was_one_more_choose_player",
+            "game_id": game_id,
+            "player_id": player_id,
+            "secret_id": secret_id
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Error al elegir secreto: {str(e)}"
+        )
