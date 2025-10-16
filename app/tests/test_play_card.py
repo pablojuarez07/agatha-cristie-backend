@@ -126,7 +126,7 @@ class TestPlayCardLogicUnit:
     @pytest.mark.asyncio
     async def test_play_card_logic_exitosa_delay_murderer_escape(self):
         """Test play_card_logic exitoso con carta 'Delay Murderer Escape'"""
-        from app.crud import play_card_logic, Card, Game
+        from app.crud import play_card_logic, Card, Game, Deck
 
         play_data = {
             "player_id": 1,
@@ -158,6 +158,9 @@ class TestPlayCardLogicUnit:
             if model is Game:
                 q.filter.return_value.first.return_value = mock_game
                 return q
+            if model is Deck:
+                q.filter.return_value.count.return_value = 0  # <-- Asegura entero real
+                return q
             return q
         mock_db.query.side_effect = query_side_effect
 
@@ -166,7 +169,7 @@ class TestPlayCardLogicUnit:
             result = await play_card_logic(play_data, mock_db)
             
             # Verificaciones
-            assert result["message"] == "Delay Murderer Escape - Por implementar"
+            assert "Delay The Murderer Escape: Se movieron" in result["message"]
             assert result["event_executed"] == "delay_murderer_escape"
             assert result["game_id"] == 1
             assert result["player_id"] == 1
@@ -430,6 +433,9 @@ class TestPlayCardLogicUnit:
             if model is Game:
                 q.filter.return_value.first.return_value = mock_game
                 return q
+            if model is Deck:
+                q.filter.return_value.count.return_value = 0  # <-- Asegura entero real
+                return q
             return q
         mock_db.query.side_effect = query_side_effect
 
@@ -441,7 +447,7 @@ class TestPlayCardLogicUnit:
             await play_card_logic(play_data, mock_db)
 
         assert exc_info.value.status_code == 500
-        assert "Error al jugar la carta" in str(exc_info.value.detail)
+        assert "Error al jugar" in str(exc_info.value.detail)
         mock_db.rollback.assert_called_once()
 
     @pytest.mark.asyncio
