@@ -1065,6 +1065,57 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             if choose_data.get("from_another_victim") and choose_data.get("event_card_id"):
                 await _discard_event_card(game_id, choose_data["event_card_id"], db)
                 db.commit()
+                
+                another_victim_id = choose_data.get("event_card_id")
+                another_victim_card = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.card_id == another_victim_id,
+                ).first()
+
+                # Obtener el player_id del jugador que jugó la carta
+                
+                another_victim_player_id = another_victim_card.player_id
+
+                discarded_cards = (
+                    db.query(Card)
+                    .join(Deck, Card.card_id == Deck.card_id)
+                    .filter(
+                        Deck.game_id == game_id,
+                        Deck.discarded == True,
+                        Deck.position_discard.isnot(None)
+                    )
+                    .order_by(Deck.position_discard.asc())
+                    .all()
+                )
+                actor_hand_cards = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.player_id == player_id,
+                    Card.discarded.is_(False),
+                ).all()
+                actor_remaining_hand = [
+                    {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+                    for c in actor_hand_cards
+                ]
+            
+                discarded_cards_serializable = [
+                    {
+                        "card_id": card.card_id,
+                        "game_id": card.game_id,
+                        "card_type": card.card_type,
+                        "description": card.description
+                    }
+                    for card in discarded_cards
+                ]
+                
+                await manager.broadcast({
+                        "titulo": "jugador_descarta",
+                        "datos": {
+                            "player_id": another_victim_player_id,
+                            "game_id": game_id,
+                            "discarded_cards": discarded_cards_serializable,
+                            "remaining_hand": actor_remaining_hand,
+                        }
+                    }, str(game_id))
             
             await manager.broadcast({
                 "titulo": "revelar_secreto",
@@ -1143,6 +1194,57 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             if choose_data.get("from_another_victim") and choose_data.get("event_card_id"):
                 await _discard_event_card(game_id, choose_data["event_card_id"], db)
                 db.commit()
+                
+                another_victim_id = choose_data.get("event_card_id")
+                another_victim_card = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.card_id == another_victim_id,
+                ).first()
+
+                # Obtener el player_id del jugador que jugó la carta
+                
+                another_victim_player_id = another_victim_card.player_id
+
+                discarded_cards = (
+                    db.query(Card)
+                    .join(Deck, Card.card_id == Deck.card_id)
+                    .filter(
+                        Deck.game_id == game_id,
+                        Deck.discarded == True,
+                        Deck.position_discard.isnot(None)
+                    )
+                    .order_by(Deck.position_discard.asc())
+                    .all()
+                )
+                actor_hand_cards = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.player_id == player_id,
+                    Card.discarded.is_(False),
+                ).all()
+                actor_remaining_hand = [
+                    {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+                    for c in actor_hand_cards
+                ]
+            
+                discarded_cards_serializable = [
+                    {
+                        "card_id": card.card_id,
+                        "game_id": card.game_id,
+                        "card_type": card.card_type,
+                        "description": card.description
+                    }
+                    for card in discarded_cards
+                ]
+                
+                await manager.broadcast({
+                        "titulo": "jugador_descarta",
+                        "datos": {
+                            "player_id": another_victim_player_id,
+                            "game_id": game_id,
+                            "discarded_cards": discarded_cards_serializable,
+                            "remaining_hand": actor_remaining_hand,
+                        }
+                    }, str(game_id))
 
             # Sin Harley: solo revelar
             return {
@@ -1170,6 +1272,57 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             if choose_data.get("from_another_victim") and choose_data.get("event_card_id"):
                 await _discard_event_card(game_id, choose_data["event_card_id"], db)
                 db.commit()
+                
+                another_victim_id = choose_data.get("event_card_id")
+                another_victim_card = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.card_id == another_victim_id,
+                ).first()
+
+                # Obtener el player_id del jugador que jugó la carta
+                
+                another_victim_player_id = another_victim_card.player_id
+
+                discarded_cards = (
+                    db.query(Card)
+                    .join(Deck, Card.card_id == Deck.card_id)
+                    .filter(
+                        Deck.game_id == game_id,
+                        Deck.discarded == True,
+                        Deck.position_discard.isnot(None)
+                    )
+                    .order_by(Deck.position_discard.asc())
+                    .all()
+                )
+                actor_hand_cards = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.player_id == player_id,
+                    Card.discarded.is_(False),
+                ).all()
+                actor_remaining_hand = [
+                    {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+                    for c in actor_hand_cards
+                ]
+            
+                discarded_cards_serializable = [
+                    {
+                        "card_id": card.card_id,
+                        "game_id": card.game_id,
+                        "card_type": card.card_type,
+                        "description": card.description
+                    }
+                    for card in discarded_cards
+                ]
+                
+                await manager.broadcast({
+                        "titulo": "jugador_descarta",
+                        "datos": {
+                            "player_id": another_victim_player_id,
+                            "game_id": game_id,
+                            "discarded_cards": discarded_cards_serializable,
+                            "remaining_hand": actor_remaining_hand,
+                        }
+                    }, str(game_id))
             
             await manager.broadcast({
                 "titulo": "ocultar_secreto",
@@ -1209,6 +1362,57 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             if choose_data.get("from_another_victim") and choose_data.get("event_card_id"):
                 await _discard_event_card(game_id, choose_data["event_card_id"], db)
                 db.commit()
+                
+                another_victim_id = choose_data.get("event_card_id")
+                another_victim_card = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.card_id == another_victim_id,
+                ).first()
+
+                # Obtener el player_id del jugador que jugó la carta
+                
+                another_victim_player_id = another_victim_card.player_id
+
+                discarded_cards = (
+                    db.query(Card)
+                    .join(Deck, Card.card_id == Deck.card_id)
+                    .filter(
+                        Deck.game_id == game_id,
+                        Deck.discarded == True,
+                        Deck.position_discard.isnot(None)
+                    )
+                    .order_by(Deck.position_discard.asc())
+                    .all()
+                )
+                actor_hand_cards = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.player_id == player_id,
+                    Card.discarded.is_(False),
+                ).all()
+                actor_remaining_hand = [
+                    {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+                    for c in actor_hand_cards
+                ]
+            
+                discarded_cards_serializable = [
+                    {
+                        "card_id": card.card_id,
+                        "game_id": card.game_id,
+                        "card_type": card.card_type,
+                        "description": card.description
+                    }
+                    for card in discarded_cards
+                ]
+                
+                await manager.broadcast({
+                        "titulo": "jugador_descarta",
+                        "datos": {
+                            "player_id": another_victim_player_id,
+                            "game_id": game_id,
+                            "discarded_cards": discarded_cards_serializable,
+                            "remaining_hand": actor_remaining_hand,
+                        }
+                    }, str(game_id))
             
             await manager.broadcast({
                 "titulo": "revelar_secreto",
@@ -3137,118 +3341,9 @@ async def _discard_event_card(game_id: int, card_id: int, db) -> None:
                 position_discard=next_pos,
                 discarded=True
             ))
-async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
-    """Completa la acción de And Then There Was One More eligiendo secreto"""
-    try:
-        player_id = choose_data["player_id"]
-        game_id = choose_data["game_id"]
-        secret_id = choose_data["secret_id"]
-        event_card_id = choose_data.get("event_card_id")
-
-        # Validar que la partida existe
-        game = db.query(Game).filter(Game.game_id == game_id).first()
-        if not game:
-            raise HTTPException(status_code=404, detail="Partida no encontrada")
-
-        # Validar que el secreto existe y está revelado
-        secret = db.query(Secret).filter(
-            Secret.secret_id == secret_id,
-            Secret.game_id == game_id,
-            Secret.revealed == True
-        ).first()
         
-        if not secret:
-            raise HTTPException(
-                status_code=404, 
-                detail="Secreto no encontrado o no está revelado"
-            )
-
-        # Obtener jugador original del secreto
-        original_player_id = secret.player_id
         
-        # Obtener todos los jugadores excepto el original para reassignar
-        players = db.query(Player).filter(
-            Player.game_id == game_id,
-            Player.player_id != original_player_id
-        ).all()
-        
-        players_payload = [
-            {
-                "player_id": p.player_id,
-                "name": p.name
-            }
-            for p in players
-        ]
 
-        # Marcar evento activo para siguiente paso
-        game.event_active = "and_then_there_was_one_more_choose_player"
-        db.commit()
-
-        # Enviar WebSocket para elegir jugador objetivo
-        await manager.broadcast({
-            "titulo": "elegir_jugador_evento",
-            "datos": {
-                "game_id": game_id,
-                "event_name": game.event_active,
-                "actor_player_id": player_id,
-                "event_card_id": event_card_id,
-                "secret_id": secret_id,
-                "players": players_payload
-            }
-        }, str(game_id))
-
-        return {
-            "message": "Secreto seleccionado, ahora elige un jugador objetivo",
-            "event_executed": "and_then_there_was_one_more_choose_player",
-            "game_id": game_id,
-            "player_id": player_id,
-            "secret_id": secret_id
-        }
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(
-            status_code=500, 
-            detail=f"Error al elegir secreto: {str(e)}"
-        )
-
-async def _discard_event_card(game_id: int, card_id: int, db) -> None:
-    """Descarta una carta de evento y la registra en Deck"""
-    card = db.query(Card).filter(
-        Card.card_id == card_id,
-        Card.game_id == game_id
-    ).first()
-    
-    if card:
-        card.discarded = True
-        card.player_id = None
-
-        max_pos = db.query(Deck.position_discard).filter(
-            Deck.game_id == game_id
-        ).order_by(Deck.position_discard.desc()).first()
-        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
-
-        deck_row = (
-            db.query(Deck)
-            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
-            .first()
-        )
-        if deck_row:
-            deck_row.position_regular = None
-            deck_row.position_draft = None
-            deck_row.draft = False
-            deck_row.taken = False
-            deck_row.discarded = True
-            deck_row.position_discard = next_pos
-        else:
-            db.add(Deck(
-                game_id=game_id,
-                card_id=card_id,
-                position_discard=next_pos,
-                discarded=True
-            ))
 async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
     """Completa la acción de And Then There Was One More eligiendo secreto"""
     try:
