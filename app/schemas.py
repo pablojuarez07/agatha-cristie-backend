@@ -137,6 +137,7 @@ class GameStartedResponse(BaseModel):
     game_id: int
     state: str
     current_turn_player_id: int
+    turn_order: List[int]
     host_id: Optional[int] = None
     murderer_player_id: Optional[int] = None
     accomplice_player_id: Optional[int] = None
