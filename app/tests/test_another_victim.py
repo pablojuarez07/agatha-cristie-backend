@@ -37,36 +37,34 @@ class TestPlayAnotherVictim:
         c21 = MagicMock(card_id=304, description="8"); c22 = MagicMock(card_id=305, description="8"); c23 = MagicMock(card_id=306, description="8")
         owner_3 = MagicMock(player_id=3, name="Jugador 3")
 
-        # query mocks en el orden en que se invoca db.query en play_another_victim
-        # 1) Card -> first()
-        q_card = MagicMock(); q_card.filter.return_value.first.return_value = mock_card
-        # 2) Sets -> all()
-        q_sets = MagicMock(); q_sets.filter.return_value.all.return_value = [mock_set_1, mock_set_2]
-        # 3) SetCards (set 1) -> all()
-        q_sc_1 = MagicMock(); q_sc_1.filter.return_value.all.return_value = [sc11, sc12, sc13]
-        # 4) Card (set 1) -> all()
-        q_cards_1 = MagicMock(); q_cards_1.filter.return_value.all.return_value = [c11, c12, c13]
-        # 5) Player (owner set 1) -> first()
-        q_owner_1 = MagicMock(); q_owner_1.filter.return_value.first.return_value = owner_2
-        # 6) SetCards (set 2) -> all()
-        q_sc_2 = MagicMock(); q_sc_2.filter.return_value.all.return_value = [sc21, sc22, sc23]
-        # 7) Card (set 2) -> all()
-        q_cards_2 = MagicMock(); q_cards_2.filter.return_value.all.return_value = [c21, c22, c23]
-        # 8) Player (owner set 2) -> first()
-        q_owner_2 = MagicMock(); q_owner_2.filter.return_value.first.return_value = owner_3
-        # 9) Game -> first()
-        q_game = MagicMock(); q_game.filter.return_value.first.return_value = mock_game
+        # Orden de db.query en play_another_victim + _discard_event_card + broadcasts
+        q_card = MagicMock(); q_card.filter.return_value.first.return_value = mock_card                     # 1) Card.first
+        q_sets = MagicMock(); q_sets.filter.return_value.all.return_value = [mock_set_1, mock_set_2]       # 2) Sets.all
+        q_sc_1 = MagicMock(); q_sc_1.filter.return_value.all.return_value = [sc11, sc12, sc13]             # 3) SetCards.all
+        q_cards_1 = MagicMock(); q_cards_1.filter.return_value.all.return_value = [c11, c12, c13]          # 4) Card.all
+        q_owner_1 = MagicMock(); q_owner_1.filter.return_value.first.return_value = owner_2                # 5) Player.first
+        q_sc_2 = MagicMock(); q_sc_2.filter.return_value.all.return_value = [sc21, sc22, sc23]             # 6) SetCards.all
+        q_cards_2 = MagicMock(); q_cards_2.filter.return_value.all.return_value = [c21, c22, c23]          # 7) Card.all
+        q_owner_2 = MagicMock(); q_owner_2.filter.return_value.first.return_value = owner_3                # 8) Player.first
+        q_game = MagicMock(); q_game.filter.return_value.first.return_value = mock_game                     # 9) Game.first
+
+        # Consultas nuevas por _discard_event_card
+        q_maxpos = MagicMock()
+        q_maxpos.filter.return_value.order_by.return_value.first.return_value = None                        # 10) Deck.position_discard.max -> None
+        q_ev_by_id = MagicMock()
+        q_ev_by_id.filter.return_value.first.return_value = mock_card                                       # 11) Card.first (evento por id)
+        q_deck_ev = MagicMock()
+        q_deck_ev.filter.return_value.order_by.return_value.first.return_value = None                       # 12) Deck.first para la carta evento
+
+        # Consultas para armar payload de "jugador_descarta"
+        q_discarded = MagicMock()
+        q_discarded.join.return_value.filter.return_value.order_by.return_value.all.return_value = []       # 13) discarded join Deck
+        q_actor_hand = MagicMock()
+        q_actor_hand.filter.return_value.all.return_value = []                                              # 14) actor hand
 
         mock_db.query.side_effect = [
-            q_card,      # 1
-            q_sets,      # 2
-            q_sc_1,      # 3
-            q_cards_1,   # 4
-            q_owner_1,   # 5
-            q_sc_2,      # 6
-            q_cards_2,   # 7
-            q_owner_2,   # 8
-            q_game       # 9
+            q_card, q_sets, q_sc_1, q_cards_1, q_owner_1, q_sc_2, q_cards_2, q_owner_2, q_game,
+            q_maxpos, q_ev_by_id, q_deck_ev, q_discarded, q_actor_hand
         ]
 
         with patch('app.crud.manager.broadcast', new_callable=AsyncMock) as mock_broadcast:
@@ -79,7 +77,7 @@ class TestPlayAnotherVictim:
         assert result["additional_data"]["action_type"] == "choose_set"
         assert mock_game.event_active == "Another Victim"
         assert mock_db.commit.called
-        mock_broadcast.assert_called_once()
+        assert mock_broadcast.await_count == 2  # 'jugador_descarta' y 'elegir_set'
 
     @pytest.mark.asyncio
     async def test_play_another_victim_no_sets_available(self, mock_db):
@@ -141,19 +139,15 @@ class TestChooseSetEventLogic:
 
         mock_set = MagicMock(set_id=101, player_id=2, game_id=1, status="played", detective_type="11")
         mock_game = MagicMock(game_id=1, event_active="Another Victim")
-        sc1 = MagicMock(card_id=301); sc2 = MagicMock(card_id=302)
-        c1 = MagicMock(card_id=301, description="11"); c2 = MagicMock(card_id=302, description="11")
         p2 = MagicMock(player_id=2, name="Jugador 2"); p3 = MagicMock(player_id=3, name="Jugador 3")
 
-        # Orden real de db.query en choose_set_event_logic:
-        # 1) Sets.first, 2) SetCards.all, 3) Card.all, 4) Game.first, 5) Player.all
+        # Orden actual de db.query en choose_set_event_logic:
+        # 1) Sets.first, 2) Game.first, 3) Player.all
         q_sets = MagicMock(); q_sets.filter.return_value.first.return_value = mock_set
-        q_setcards = MagicMock(); q_setcards.filter.return_value.all.return_value = [sc1, sc2]
-        q_cards = MagicMock(); q_cards.filter.return_value.all.return_value = [c1, c2]
         q_game = MagicMock(); q_game.filter.return_value.first.return_value = mock_game
         q_players = MagicMock(); q_players.filter.return_value.all.return_value = [p2, p3]
 
-        mock_db.query.side_effect = [q_sets, q_setcards, q_cards, q_game, q_players]
+        mock_db.query.side_effect = [q_sets, q_game, q_players]
 
         with patch('app.crud.manager.broadcast', new_callable=AsyncMock) as mock_broadcast, \
              patch('app.crud.jsonable_encoder', return_value={"mock": "data"}):
@@ -161,7 +155,7 @@ class TestChooseSetEventLogic:
 
         assert result["event_executed"] == "another_victim"
         assert "Set de Lady Eileen Brent robado - Elige objetivo" in result["message"]
-        assert result["game_id"] == 1 and result["player_id"] == 1 and result["card_id"] == 201
+        assert result["game_id"] == 1 and result["player_id"] == 1  # ya no retorna card_id
         assert mock_set.player_id == 1 and mock_set.status == "complete"
         assert mock_game.event_active == "Lady Eileen Brent"
         mock_db.commit.assert_called_once()
