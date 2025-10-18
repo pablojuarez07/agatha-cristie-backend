@@ -159,6 +159,7 @@ class ChoosePlayerRequest(BaseModel):
     game_id: int
     set_id: int              # ID del set a usar
     target_player_id: int    # Jugador elegido
+    
 
 class ChooseSecretRequest(BaseModel):
     player_id: int
@@ -183,11 +184,6 @@ class ChoosePlayerEventRequest(BaseModel):
     secret_id: Optional[int] = None  # en caso de que el evento requiera un secreto
     event_card_id: Optional[int] = None
     
-class ChooseSetRequest(BaseModel):
-    player_id: int
-    game_id: int  
-    card_id: int              # ID de la carta Ariadne Oliver
-    target_set_id: int        # ID del set al que se quiere agregar
 
 class ChooseSetEventRequest(BaseModel):
     player_id: int

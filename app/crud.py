@@ -954,6 +954,7 @@ async def choose_player_logic(choose_data: Dict, db) -> Dict:
         player_id = choose_data["player_id"]
         game_id = choose_data["game_id"]
         target_player_id = choose_data["target_player_id"]
+        
 
         # Obtener el set
         detective_set = db.query(Sets).filter(
@@ -1063,7 +1064,7 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             db.commit()
             
             if choose_data.get("from_another_victim") and choose_data.get("event_card_id"):
-                await _discard_event_card(game_id, choose_data["event_card_id"], db)
+                await _discard_event_card(game_id, choose_data.get("event_card_id"), db)
                 db.commit()
                 
                 another_victim_id = choose_data.get("event_card_id")
@@ -1361,7 +1362,8 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             
             if choose_data.get("from_another_victim") and choose_data.get("event_card_id"):
                 await _discard_event_card(game_id, choose_data["event_card_id"], db)
-                db.commit()
+                #db.commit()
+                
                 
                 another_victim_id = choose_data.get("event_card_id")
                 another_victim_card = db.query(Card).filter(
@@ -2038,6 +2040,49 @@ async def play_another_victim(player_id: int, game_id: int, card_id: int, db) ->
         game = db.query(Game).filter(Game.game_id == game_id).first()
         game.event_active = "Another Victim"
         db.commit()
+        
+        await _discard_event_card(game_id, card_id, db)
+        
+        discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None)
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+        )
+        actor_hand_cards = db.query(Card).filter(
+            Card.game_id == game_id,
+            Card.player_id == player_id,
+            Card.discarded.is_(False),
+        ).all()
+        actor_remaining_hand = [
+            {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+            for c in actor_hand_cards
+        ]
+    
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description
+            }
+            for card in discarded_cards
+        ]
+        
+        await manager.broadcast({
+                "titulo": "jugador_descarta",
+                "datos": {
+                    "player_id": player_id,
+                    "game_id": game_id,
+                    "discarded_cards": discarded_cards_serializable,
+                    "remaining_hand": actor_remaining_hand,
+                }
+            }, str(game_id))
 
         # Enviar WebSocket para que el jugador elija un set
         await manager.broadcast({
@@ -2140,6 +2185,8 @@ async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
                     "action_name": action_type,
                     "actor_player_id": player_id,
                     "set_id": detective_set.set_id,
+                    "from_another_victim": True,
+                    "event_card_id": card_id,
                     "set_name": detective_name,
                     "players": players_payload
                 }
@@ -3308,23 +3355,32 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
 
 async def _discard_event_card(game_id: int, card_id: int, db) -> None:
     """Descarta una carta de evento y la registra en Deck"""
-    card = db.query(Card).filter(
-        Card.card_id == card_id,
-        Card.game_id == game_id
-    ).first()
+    max_pos = db.query(Deck.position_discard).filter(
+        Deck.game_id == game_id
+    ).order_by(Deck.position_discard.desc()).first()
     
-    if card:
-        card.discarded = True
-        card.player_id = None
-
-        max_pos = db.query(Deck.position_discard).filter(
-            Deck.game_id == game_id
-        ).order_by(Deck.position_discard.desc()).first()
-        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
-
+    next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+    
+    ev = db.query(Card).filter(
+        Card.card_id == card_id,
+        Card.game_id == game_id,
+        Card.discarded.is_(False),
+    ).first()
+    # Si no se encuentra por id, intentar por tipo/desc aún en mano del actor
+    if not ev:
+        ev = db.query(Card).filter(
+            Card.game_id == game_id,
+            Card.discarded.is_(False),
+            Card.card_type == "event",
+            Card.description == "18",
+        ).first()
+    if ev:
+        ev.discarded = True
+        ev.player_id = None
         deck_row = (
             db.query(Deck)
-            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
+            .filter(Deck.game_id == game_id, Deck.card_id == ev.card_id)
+            .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
             .first()
         )
         if deck_row:
@@ -3337,10 +3393,16 @@ async def _discard_event_card(game_id: int, card_id: int, db) -> None:
         else:
             db.add(Deck(
                 game_id=game_id,
-                card_id=card_id,
+                card_id=ev.card_id,
+                position_regular=None,
                 position_discard=next_pos,
-                discarded=True
+                discarded=True,
+                taken=False,
+                draft=False,
             ))
+        next_pos += 1
+    db.commit()
+        
         
         
 
