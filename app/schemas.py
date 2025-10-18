@@ -166,8 +166,6 @@ class ChooseSecretRequest(BaseModel):
     game_id: int  
     set_id: int              # ID del set a usar
     secret_id: int          # Secreto elegido
-    from_another_victim: Optional[bool] = False  # NUEVO
-    event_card_id: Optional[int] = None  # NUEVO
 
 class PlayCardResponse(BaseModel):
     message: str
@@ -189,7 +187,7 @@ class ChooseSetEventRequest(BaseModel):
     player_id: int
     game_id: int
     set_id: int  # ID del set a robar
-    card_id: int
+    #card_id: int
     
 class ElegirSecretoEventRequest(BaseModel):
     """Request para eventos que requieren elegir un secreto"""
