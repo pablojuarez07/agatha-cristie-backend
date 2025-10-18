@@ -113,18 +113,13 @@ async def test_early_train_moves_six_and_deletes_event_and_broadcasts():
 
     # event_active queda en None
     assert hasattr(mock_game, "event_active")
-    # al menos fue seteado y luego limpiado
-    # no sabemos el valor intermedio exacto, pero tras finalizar debe estar en None
-    # (MagicMock permite asignación directa)
-    # No se puede asegurar si la aserción directa es válida si no se setea antes,
-    # así que validamos que el último set fue a None mediante llamadas:
     set_values = [kwargs.get('event_active') for _, kwargs in mock_game.mock_calls if 'event_active' in kwargs]
-    # Alternativamente, verificamos por efecto final:
-    # Simplemente comprobamos que no falló y que hubo broadcast
 
-    # Broadcast
-    assert broadcast_mock.await_count == 1
-    sent = broadcast_mock.await_args.args[0]
+    # Broadcast: permitir múltiples emisiones, validar la de 'jugador_descarta'
+    calls_payloads = [c.args[0] for c in getattr(broadcast_mock, "await_args_list", [])]
+    jugador_calls = [p for p in calls_payloads if isinstance(p, dict) and p.get("titulo") == "jugador_descarta"]
+    assert len(jugador_calls) >= 1
+    sent = jugador_calls[-1]
     assert sent["titulo"] == "jugador_descarta"
     assert sent["datos"]["game_id"] == game_id
     assert sent["datos"]["player_id"] == player_id
@@ -267,8 +262,10 @@ async def test_discard_logic_triggers_early_train_and_excludes_event_from_discar
     assert all(dc["description"] != "24" for dc in res["discarded_cards"])
 
     # Broadcast de jugador_descarta enviado
-    assert broadcast_mock.await_count == 1
-    sent = broadcast_mock.await_args.args[0]
+    calls_payloads = [c.args[0] for c in getattr(broadcast_mock, "await_args_list", [])]
+    jugador_calls = [p for p in calls_payloads if isinstance(p, dict) and p.get("titulo") == "jugador_descarta"]
+    assert len(jugador_calls) >= 1
+    sent = jugador_calls[-1]
     assert sent["titulo"] == "jugador_descarta"
     assert sent["datos"]["game_id"] == game_id
     assert sent["datos"]["player_id"] == player_id
@@ -336,9 +333,11 @@ async def test_early_train_no_regular_cards_deletes_event_and_broadcasts_with_em
     deletes = [args.args[0] for args in mock_db.delete.call_args_list]
     assert ev_card in deletes
 
-    # Broadcast enviado con descartes vacíos
-    assert b.await_count == 1
-    sent = b.await_args.args[0]
+    # Broadcast enviado con descartes vacíos (permitir múltiples emisiones)
+    calls_payloads = [c.args[0] for c in getattr(b, "await_args_list", [])]
+    jugador_calls = [p for p in calls_payloads if isinstance(p, dict) and p.get("titulo") == "jugador_descarta"]
+    assert len(jugador_calls) >= 1
+    sent = jugador_calls[-1]
     assert sent["titulo"] == "jugador_descarta"
     assert sent["datos"]["game_id"] == game_id
     assert sent["datos"]["player_id"] == player_id
@@ -439,7 +438,6 @@ async def test_discard_logic_mixed_early_and_normal_cards_positions_and_broadcas
     with patch("app.crud.play_early_train_to_paddington", new=AsyncMock()) as early_mock, \
          patch("app.crud.manager.broadcast", new=AsyncMock()) as b, \
          patch("app.crud.get_player_hand_logic", return_value={"player_id": player_id, "game_id": game_id, "hand": [{"x": 1}]}):
-
         # max_pos actual = 10 -> siguientes serán 11 y 12
         mock_max_pos = MagicMock(); mock_max_pos.__getitem__.return_value = 10
         q_max = MagicMock(); q_max.filter.return_value.order_by.return_value.first.return_value = mock_max_pos

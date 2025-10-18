@@ -1671,6 +1671,7 @@ async def play_delay_murderer_escape(player_id: int, game_id: int, card_id: int,
         if event_deck_row:
             db.delete(event_deck_row)
         
+        event_id = event_card.card_id
         # Luego eliminar la carta misma
         db.delete(event_card)
 
@@ -1727,18 +1728,23 @@ async def play_delay_murderer_escape(player_id: int, game_id: int, card_id: int,
 
         # Broadcast del resultado
         await manager.broadcast({
-            "titulo": "delay_murderer_escape_jugada",
+            "titulo": "evento_jugado",
             "datos": {
                 "game_id": game_id,
                 "player_id": player_id,
-                "moved_card_count": cards_to_move,
-                "moved_card_ids": moved_card_ids,
-                "remaining_discarded": len(discarded_cards_after),
-                "remaining_regular": regular_cards_count,
-                "player_remaining_hand": player_remaining_hand,
-                "discarded_cards": discarded_cards_serializable
+                "event_id": event_id
             }
         }, str(game_id))
+        
+        await manager.broadcast({
+                "titulo": "jugador_descarta",
+                "datos": {
+                    "player_id": player_id,
+                    "game_id": game_id,
+                    "discarded_cards": discarded_cards_serializable,
+                    "remaining_hand": player_remaining_hand,
+                }
+            }, str(game_id))
 
         return {
             "event_name": "delay_murderer_escape",
@@ -2326,6 +2332,7 @@ async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: 
             Card.game_id == game_id
         ).first()
         if ev:
+            event_id = ev.card_id
             ev_deck = db.query(Deck).filter(
                 Deck.game_id == game_id,
                 Deck.card_id == ev.card_id
@@ -2348,6 +2355,15 @@ async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: 
         game = db.query(Game).filter(Game.game_id == game_id).first()
         game.event_active = None
         db.commit()
+        
+        await manager.broadcast({
+            "titulo": "evento_jugado",
+            "datos": {
+                "game_id": game_id,
+                "player_id": player_id,
+                "event_id": event_id
+            }
+        }, str(game_id))
         
         await manager.broadcast({
             "titulo": "jugador_descarta",
