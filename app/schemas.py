@@ -137,6 +137,7 @@ class GameStartedResponse(BaseModel):
     game_id: int
     state: str
     current_turn_player_id: int
+    turn_order: List[int]
     host_id: Optional[int] = None
     murderer_player_id: Optional[int] = None
     accomplice_player_id: Optional[int] = None
@@ -159,14 +160,13 @@ class ChoosePlayerRequest(BaseModel):
     game_id: int
     set_id: int              # ID del set a usar
     target_player_id: int    # Jugador elegido
+    
 
 class ChooseSecretRequest(BaseModel):
     player_id: int
     game_id: int  
     set_id: int              # ID del set a usar
     secret_id: int          # Secreto elegido
-    from_another_victim: Optional[bool] = False  # NUEVO
-    event_card_id: Optional[int] = None  # NUEVO
 
 class PlayCardResponse(BaseModel):
     message: str
@@ -183,17 +183,12 @@ class ChoosePlayerEventRequest(BaseModel):
     secret_id: Optional[int] = None  # en caso de que el evento requiera un secreto
     event_card_id: Optional[int] = None
     
-class ChooseSetRequest(BaseModel):
-    player_id: int
-    game_id: int  
-    card_id: int              # ID de la carta Ariadne Oliver
-    target_set_id: int        # ID del set al que se quiere agregar
 
 class ChooseSetEventRequest(BaseModel):
     player_id: int
     game_id: int
     set_id: int  # ID del set a robar
-    card_id: int
+    #card_id: int
     
 class ElegirSecretoEventRequest(BaseModel):
     """Request para eventos que requieren elegir un secreto"""

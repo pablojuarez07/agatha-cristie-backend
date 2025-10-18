@@ -39,6 +39,7 @@ class TestPartidaIniciadaEndpoint:
             "accomplice_player_id": 4,
             "total_players": 4,
             "remaining_cards": 15,
+            "turn_order": [2, 1, 3, 4],  # agregado
             "players": [
                 {
                     "player_id": 1,
@@ -136,6 +137,7 @@ class TestPartidaIniciadaEndpoint:
             "accomplice_player_id": None,
             "total_players": 2,
             "remaining_cards": 10,
+            "turn_order": [1, 2],  # agregado
             "players": [
                 {
                     "player_id": 1,
@@ -435,6 +437,7 @@ class TestPartidaIniciadaIntegration:
                 "accomplice_player_id": 1003,
                 "total_players": 4,
                 "remaining_cards": 18,
+                "turn_order": [1001, 1002, 1003, 1004],  # agregado
                 "players": [
                     {
                         "player_id": 1001,
