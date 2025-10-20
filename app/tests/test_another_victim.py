@@ -139,15 +139,26 @@ class TestChooseSetEventLogic:
 
         mock_set = MagicMock(set_id=101, player_id=2, game_id=1, status="played", detective_type="11")
         mock_game = MagicMock(game_id=1, event_active="Another Victim")
+        # Payloads para el armado de 'sets' en el WS 'set_robado'
+        sc1 = MagicMock(card_id=301); sc2 = MagicMock(card_id=302)
+        cards_in_set = []  # no importa el contenido para este test
         p2 = MagicMock(player_id=2, name="Jugador 2"); p3 = MagicMock(player_id=3, name="Jugador 3")
 
         # Orden actual de db.query en choose_set_event_logic:
-        # 1) Sets.first, 2) Game.first, 3) Player.all
-        q_sets = MagicMock(); q_sets.filter.return_value.first.return_value = mock_set
+        # 1) Sets.first (set elegido)
+        q_sets_first = MagicMock(); q_sets_first.filter.return_value.first.return_value = mock_set
+        # 2) Sets.all (todos los sets del game)
+        q_all_sets = MagicMock(); q_all_sets.filter.return_value.all.return_value = [mock_set]
+        # 3) SetCards.all (cartas del set para el payload de 'set_robado')
+        q_setcards = MagicMock(); q_setcards.filter.return_value.all.return_value = [sc1, sc2]
+        # 4) Card.all (cartas del set; puede ser vacío para el test)
+        q_cards = MagicMock(); q_cards.filter.return_value.all.return_value = cards_in_set
+        # 5) Game.first (para event_active)
         q_game = MagicMock(); q_game.filter.return_value.first.return_value = mock_game
+        # 6) Player.all (para action elegir_jugador_set)
         q_players = MagicMock(); q_players.filter.return_value.all.return_value = [p2, p3]
 
-        mock_db.query.side_effect = [q_sets, q_game, q_players]
+        mock_db.query.side_effect = [q_sets_first, q_all_sets, q_setcards, q_cards, q_game, q_players]
 
         with patch('app.crud.manager.broadcast', new_callable=AsyncMock) as mock_broadcast, \
              patch('app.crud.jsonable_encoder', return_value={"mock": "data"}):
@@ -155,11 +166,11 @@ class TestChooseSetEventLogic:
 
         assert result["event_executed"] == "another_victim"
         assert "Set de Lady Eileen Brent robado - Elige objetivo" in result["message"]
-        assert result["game_id"] == 1 and result["player_id"] == 1  # ya no retorna card_id
+        assert result["game_id"] == 1 and result["player_id"] == 1  # ya no se retorna card_id
         assert mock_set.player_id == 1 and mock_set.status == "complete"
         assert mock_game.event_active == "Lady Eileen Brent"
         mock_db.commit.assert_called_once()
-        mock_broadcast.assert_called_once()
+        assert mock_broadcast.await_count == 2  # 'set_robado' + 'elegir_jugador_set'
 
     @pytest.mark.asyncio
     async def test_choose_set_event_set_not_found(self, mock_db):
