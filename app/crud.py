@@ -1927,6 +1927,34 @@ async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
         detective_set.status = "complete"
         original_owner = detective_set.player_id
         detective_set.player_id = player_id
+        
+        db.flush()
+
+        # Obtener todos los sets en juego
+        all_sets = db.query(Sets).filter(Sets.game_id == game_id).all()
+        all_sets_payload = []
+        for s in all_sets:
+            set_cards = db.query(SetCards).filter(SetCards.set_id == s.set_id).all()
+            card_ids = [sc.card_id for sc in set_cards]
+            cards = db.query(Card).filter(Card.card_id.in_(card_ids)).all()
+            all_sets_payload.append({
+                "set_id": s.set_id,
+                "detective_type": s.detective_type,
+                "owner_player_id": s.player_id,
+                "status": s.status,
+                "cards": [{"card_id": c.card_id, "description": c.description} for c in cards]
+                })
+
+        await manager.broadcast({
+            "titulo": "set_robado",
+            "datos": {
+                "game_id": game_id,
+                "set_id": detective_set.set_id,
+                "original_owner": original_owner,
+                "new_owner": detective_set.player_id,
+                "sets": all_sets_payload
+            }
+        }, str(game_id))
 
         # Determinar el tipo de acción del set
         detective_code = detective_set.detective_type
