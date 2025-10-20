@@ -81,59 +81,118 @@ class LobbyResponse(BaseModel):
     host_id: Optional[int] = None
     players: List[LobbyPlayerInfo]
 
-# En lugar de crear PlayerGameInfo desde cero, podemos hacer:
-
 class PlayerGameInfo(PlayerBase):
     """Información extendida de un jugador en partida iniciada"""
     is_host: bool = False
     hand_count: int = 0  # Cantidad de cartas en mano
     hand_cards: List[CardBase] = []
-    
-    # Podemos agregar propiedades computadas si quieres mantener la consistencia de nombres
-    @property
-    def is_murderer(self) -> bool:
-        return self.murderer
-    
-    @property
-    def is_accomplice(self) -> bool:
-        return self.accomplice
-
-class GameStartedResponse(BaseModel):
-    """Respuesta para partida iniciada"""
-    game_id: int
-    state: str
-    current_turn_player_id: int
-    host_id: Optional[int] = None
-    murderer_player_id: Optional[int] = None
-    accomplice_player_id: Optional[int] = None
-    total_players: int
-    players: List[PlayerGameInfo]
-    remaining_cards: int = 0
-
-class PlayerGameInfo(PlayerBase):
-    """Información extendida de un jugador en partida iniciada"""
-    is_host: bool = False
-    hand_count: int = 0 # Cantidad de cartas en mano
-    hand_cards: List[CardBase] = []
     hand_secrets: List[SecretBase] = []
-
+    
     # Podemos agregar propiedades computadas si quieres mantener la consistencia de nombres
     @property
     def is_murderer(self) -> bool:
         return self.murderer
-
+    
     @property
     def is_accomplice(self) -> bool:
         return self.accomplice
+
+class DraftCard(BaseModel):
+    card_id: int
+    description: str
+    card_type: str
+
+class CardSelectionRequest(BaseModel):
+    player_id: int
+    game_id: int
+    selected_card_id: int
+    event_name: str = "card_selection"
+    event_card_id: Optional[int] = None
+    available_cards: Optional[List[CardBase]] = None
+
+class CardSelectionResponse(BaseModel):
+    message: str
+    game_id: int
+    player_id: int
+    selected_card: CardBase
+    remaining_hand: List[CardBase]
+    discarded_cards: List[CardBase]
+
+# Schema para representar un Set completo
+class DetectiveSetResponse(BaseModel):
+    model_config = {"from_attributes": True}
+    
+    set_id: int
+    game_id: int
+    player_id: int
+    player_name: str  # Para frontend
+    detective_type: str
+    status: str  # "incomplete", "complete", "played"
+    cards_required: int
+    current_cards: int
+    cards: List[CardBase]  # Las cartas que tiene el set
 
 class GameStartedResponse(BaseModel):
     """Respuesta para partida iniciada"""
     game_id: int
     state: str
     current_turn_player_id: int
+    turn_order: List[int]
     host_id: Optional[int] = None
     murderer_player_id: Optional[int] = None
     accomplice_player_id: Optional[int] = None
     total_players: int
     players: List[PlayerGameInfo]
     remaining_cards: int = 0
+    draft_cards: List[DraftCard] = None
+    detective_sets: List[DetectiveSetResponse] = []
+
+# Para jugar cartas individuales O crear sets
+class PlayCardRequest(BaseModel):
+    player_id: int
+    game_id: int
+    card_ids: Optional[List[int]] = None  # Para crear set
+    #target_set_id: Optional[int] = None
+
+# Para completar acciones
+class ChoosePlayerRequest(BaseModel):
+    player_id: int
+    game_id: int
+    set_id: int              # ID del set a usar
+    target_player_id: int    # Jugador elegido
+    
+
+class ChooseSecretRequest(BaseModel):
+    player_id: int
+    game_id: int  
+    set_id: int              # ID del set a usar
+    secret_id: int          # Secreto elegido
+
+class PlayCardResponse(BaseModel):
+    message: str
+    event_executed: str
+    game_id: int
+    player_id: int
+    additional_data: Optional[dict] = None
+
+class ChoosePlayerEventRequest(BaseModel):
+    """Request genérico para eventos que requieren elegir un jugador objetivo."""
+    player_id: int          # jugador que jugó el evento
+    game_id: int
+    target_player_id: int   # jugador objetivo
+    secret_id: Optional[int] = None  # en caso de que el evento requiera un secreto
+    event_card_id: Optional[int] = None
+    
+
+class ChooseSetEventRequest(BaseModel):
+    player_id: int
+    game_id: int
+    set_id: int  # ID del set a robar
+    #card_id: int
+    
+class ElegirSecretoEventRequest(BaseModel):
+    """Request para eventos que requieren elegir un secreto"""
+    player_id: int
+    game_id: int
+    secret_id: int
+    event_card_id: Optional[int] = None

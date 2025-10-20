@@ -3,17 +3,14 @@ from typing import List, Annotated
 from app import models
 from app.database import SessionLocal, engine, get_db
 from sqlalchemy.orm import Session
-from app.schemas import PlayerHandResponse
 from app.api.websocket.endpoints import manager # es para el websocket 
 from app.crud import *
 from app.schemas import *
 from app.game.services import *
 
-
 router = APIRouter()
 
 models.Base.metadata.create_all(bind=engine)
-
 
 db_dependency = Annotated[Session, Depends(get_db)]
 
@@ -67,49 +64,115 @@ async def iniciar_partida(game_id: int, db: Session = Depends(get_db)):
 @router.put("/descartar", response_model=dict)
 async def descartar_cartas(discard_request: DiscardRequest, db: db_dependency):
     """Descartar cartas de la mano de un jugador"""
-    return discard_cards_logic(discard_request.model_dump(), db)
+    try:
+        return await discard_cards_logic(discard_request.model_dump(), db)
+    except HTTPException:
+        raise  # Re-lanza las HTTPExceptions que ya manejamos
+    except Exception as e:
+        # Captura cualquier otra excepción y la convierte en 500
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}")
 
-@router.put("/pasar_turno", response_model=dict, status_code=status.HTTP_200_OK)
-async def pasar_turno(game_id: int, player_id: int):
+@router.put("/pasar_turno/{game_id}", response_model=dict, status_code=status.HTTP_200_OK)
+async def pasar_turno(game_id: int, db: Session = Depends(get_db)):
     """Pasar turno"""
-    return {"ok": True}
+    return await next_turn_logic(game_id, db)
 
 @router.put("/robar/{game_id}/{player_id}", response_model=dict, status_code=status.HTTP_201_CREATED)
 async def robar(game_id: str, player_id: str, db=Depends(get_db)) -> dict:
     """Robar cartas"""
+    return await robar_logic(game_id, player_id, db)
 
-    # vemos si hay conexiones en esa aprtida
-    has_connections = any(g == game_id for g, w, ws in manager.connections)
-    if not has_connections:
-        raise HTTPException(status_code=404, detail=f"No hay conexiones activas para la partida {game_id}")
+@router.put("/jugar_carta", response_model=PlayCardResponse, status_code=status.HTTP_200_OK)
+async def jugar_carta(play_request: PlayCardRequest, db: db_dependency):
+    """
+    Jugar una carta de la mano del jugador.
+    El gestor de eventos determinará qué acción ejecutar según la descripción de la carta.
+    """
+    try:
+        return await play_card_logic(play_request.model_dump(), db)
+    except HTTPException:
+        raise  # Re-lanza las HTTPExceptions que ya manejamos
+    except Exception as e:
+        # Captura cualquier otra excepción y la convierte en 500
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}"
+        )
+
+@router.put("/elegir_jugador_set", response_model=dict, status_code=status.HTTP_200_OK)
+async def detectives_choose_player(body: ChoosePlayerRequest, db: db_dependency):
+    """
+    Completa la acción de un set de detectives que requiere elegir jugador.
+    """
+    return await choose_player_logic(body.model_dump(), db)
+
+@router.put("/elegir_secreto_set", response_model=dict, status_code=status.HTTP_200_OK)
+async def detectives_choose_secret(body: ChooseSecretRequest, db: db_dependency):
+    """
+    Completa la acción de un set de detectives que requiere elegir secreto.
+    """
+    return await choose_secret_logic(body.model_dump(), db)
+
+@router.put("/elegir_carta", response_model=CardSelectionResponse, status_code=status.HTTP_200_OK)
+async def elegir_carta(body: CardSelectionRequest, db: db_dependency):
+    """
+    Endpoint genérico para seleccionar una carta del mazo de descarte
+    """
+    try:
+        return await process_card_selection_logic(body.model_dump(), db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al seleccionar carta: {str(e)}"
+        )
     
-    game_service = GameService(db)
-    player_service = PlayerService(db)
-
-    game_id_int = int(game_id)
-    player_id_int = int(player_id)
+@router.put("/elegir_jugador_evento", response_model=dict, status_code=status.HTTP_200_OK)
+async def event_choose_player(body: ChoosePlayerEventRequest, db: db_dependency):
+    """
+    Completa la acción de un evento que requiere elegir jugador (genérico).
+    """
+    try:
+        return await choose_player_event_logic(body.model_dump(), db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}"
+        )
     
-    # WARNING: este valor tiene que ser un  valor constante definido
-    # lo dejo que sea negativo por algun error para identificar
+@router.put("/elegir_secreto_evento", response_model=dict, status_code=status.HTTP_200_OK)
+async def event_elegir_secreto(body: ElegirSecretoEventRequest, db: db_dependency):
+    """
+    Completa la acción de un evento que requiere robar un secreto (genérico).
+    """
+    try:
+        return await robar_secreto_event_logic(body.model_dump(), db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}"
+        )
 
-    all_cards = db.query(Card).filter(Card.game_id == game_id_int).all()
-    
-    amount = 6 - player_service.player_hand_count(game_id_int, player_id_int)
-     
-    stolen_cards = game_service.give_normal_card(game_id_int, player_id_int, amount)
-    remaining = game_service.remaining_cards(game_id_int)
 
-    stolen_cards_list = [CardBase.from_orm(c) for c in stolen_cards]
-
-    payload = StolenDTO(message = "robar_cartas",
-                        game_id = game_id,
-                        player_id = player_id,
-                        stolen_cards = stolen_cards_list,
-                        remaining = remaining
-                        )
+@router.put("/elegir_set_evento", response_model=dict, status_code=status.HTTP_200_OK)
+async def event_choose_set(body: ChooseSetEventRequest, db: db_dependency):
+    """
+    Completa la acción de Another Victim eligiendo un set objetivo.
+    """
+    try:
+        return await choose_set_event_logic(body.model_dump(), db)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error interno del servidor: {str(e)}"
+        )
         
-    payload_json = payload.json()
-    
-    await manager.broadcast(payload_json, game_id)
-     
-    return payload.model_dump()

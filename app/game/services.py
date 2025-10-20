@@ -1,5 +1,6 @@
 from typing import List, Optional
-from app.models import Game, Card, Secret, Player
+from app.models import Deck, Game, Card, Secret, Player
+from app.schemas import CardBase
 from app.player.services import PlayerService
 from sqlalchemy import select, func, update
 
@@ -24,7 +25,8 @@ class GameService:
                 .where(Card.game_id == partida_id,
                        Card.player_id.is_(None),
                        Card.discarded.is_not(True),
-                       Card.description != "2")
+                       Card.description != "2",
+                       Card.description != "16")
                 .order_by(func.random())
                 .limit(amount)
                 .subquery()
@@ -37,18 +39,32 @@ class GameService:
 
         for card in stolen_cards:
             card.player_id = jugador_id
+        
+        # Asignar una carta "not so fast" (description == "16") si hay disponible
+        not_so_fast_card = self._db.execute(
+            select(Card)
+            .where(
+                Card.game_id == partida_id,
+                Card.player_id.is_(None),
+                Card.discarded.is_not(True),
+                Card.description == "16"
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+
+        if not_so_fast_card:
+            not_so_fast_card.player_id = jugador_id
+            stolen_cards.append(not_so_fast_card)
 
         self._db.commit()
 
         return stolen_cards
-    
     
     def give_secrets(self, 
                     partida_id: int, 
                     jugador_id: int,
                     amount: int) -> Optional[Secret]:
         # sacar amount?
-        
         
         player_count = self._db.execute(
             select(func.count(Player.player_id))
@@ -173,16 +189,66 @@ class GameService:
         self._db.commit()
         return assigned_secrets
 
+    def steal_cards(
+        self,
+        partida_id: int,
+        jugador_id: int,
+        stolen_cards: list[CardBase]) -> list[Card]:
+        """
+        Asigna las cartas (por card_id) al jugador y retorna TODA su mano actual.
+        """
+        if not stolen_cards:
+            return []
+
+        # Evitar IDs duplicados
+        card_ids = list({c.card_id for c in stolen_cards})
+
+        # Traer cartas disponibles de esa partida
+        db_cards = (
+            self._db.execute(
+                select(Card).where(
+                    Card.game_id == partida_id,
+                    Card.card_id.in_(card_ids),
+                    Card.discarded.is_(False),
+                    Card.player_id.is_(None)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        # Asignar al jugador
+        for card in db_cards:
+            card.player_id = jugador_id
+
+        # Asegura visibilidad de cambios en la siguiente query
+        self._db.flush()
+
+        # Devolver la mano completa del jugador (no descartadas)
+        hand = (
+            self._db.execute(
+                select(Card).where(
+                    Card.game_id == partida_id,
+                    Card.player_id == jugador_id,
+                    Card.discarded.is_(False)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        self._db.commit()
+        return hand
+
     def remaining_cards(self, partida_id: int) -> int:
         """Devuelve cuántas cartas quedan en el mazo sin repartir y no descartadas."""
-
-        remaining_count = (
-            self._db.execute(
-                select(func.count()).select_from(Card).where(
-                    Card.game_id == partida_id,
-                    Card.player_id.is_(None),
-                    Card.discarded.is_(False),
-                )
-            ).scalar_one()
-        )
+        remaining_count = self._db.execute(
+            select(func.count()).select_from(Deck).where(
+                Deck.game_id == partida_id,
+                Deck.discarded.is_not(True),
+                Deck.taken.is_not(True),
+                Deck.draft.is_not(True),
+                Deck.position_regular.is_not(None),
+            )
+        ).scalar_one()
         return remaining_count
