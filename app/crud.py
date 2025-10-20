@@ -1672,6 +1672,7 @@ async def play_delay_murderer_escape(player_id: int, game_id: int, card_id: int,
             db.delete(event_deck_row)
         
         event_id = event_card.card_id
+        description = event_card.description if event_card else "Carta de evento no encontrada"
         # Luego eliminar la carta misma
         db.delete(event_card)
 
@@ -1732,7 +1733,9 @@ async def play_delay_murderer_escape(player_id: int, game_id: int, card_id: int,
             "datos": {
                 "game_id": game_id,
                 "player_id": player_id,
-                "event_id": event_id
+                "event_id": event_id,
+                "event_name": "delay_murderer_escape",
+                "description": description
             }
         }, str(game_id))
         
@@ -1742,7 +1745,7 @@ async def play_delay_murderer_escape(player_id: int, game_id: int, card_id: int,
                     "player_id": player_id,
                     "game_id": game_id,
                     "discarded_cards": discarded_cards_serializable,
-                    "remaining_hand": player_remaining_hand,
+                    "remaining_hand": player_remaining_hand
                 }
             }, str(game_id))
 
@@ -2331,6 +2334,9 @@ async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: 
             Card.card_id == card_id,
             Card.game_id == game_id
         ).first()
+
+        description = ev.description if ev else "Carta de evento no encontrada"
+
         if ev:
             event_id = ev.card_id
             ev_deck = db.query(Deck).filter(
@@ -2361,7 +2367,9 @@ async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: 
             "datos": {
                 "game_id": game_id,
                 "player_id": player_id,
-                "event_id": event_id
+                "event_id": event_id,
+                "event_name": "early_train_to_paddington",
+                "description": description
             }
         }, str(game_id))
         
