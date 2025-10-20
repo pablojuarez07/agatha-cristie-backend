@@ -2346,6 +2346,7 @@ async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: 
             if ev_deck:
                 db.delete(ev_deck)
             db.delete(ev)
+            db.flush()
         
         # 6) Mano del player (ya sin la carta de evento)
         player_hand_cards = db.query(Card).filter(
@@ -2384,11 +2385,15 @@ async def play_early_train_to_paddington(player_id: int, game_id: int, card_id: 
         }, str(game_id))
         
         return {
-            "event_name": "Early Train To Paddington",
-            "player_id": player_id,
+            "message": f"Early Train To Paddington",
+            "event_executed": "early_train_to_paddington",
             "game_id": game_id,
-            "discarded_cards": discarded_cards_serializable,
-            "remaining_hand": player_remaining_hand
+            "player_id": player_id,
+            "additional_data": {   
+                "event_name": "Early Train To Paddington",
+                "discarded_cards": discarded_cards_serializable,
+                "remaining_hand": player_remaining_hand
+            },
         }
         
     except Exception as e:
