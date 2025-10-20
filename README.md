@@ -3,3 +3,4 @@
 - En caso de ya aparecer la carpeta (venv), activar el entorno virtual con "source .venv/bin/activate"
 - ejecutar la aplicacion base mediante "fastapi dev main.py"
 - en caso de no funcionar hacer "pip install fastapi[standard]" (no deberia ser necesario)
+- Definición de la API: [Documento](https://docs.google.com/spreadsheets/d/1OSwBmser1BMw9gFosAvyqpbcWbH3BqX_-Ghd7lNjtW0/edit?gid=30206846#gid=30206846)
