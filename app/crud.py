@@ -3228,7 +3228,217 @@ async def _discard_event_card(game_id: int, card_id: int, db) -> None:
         next_pos += 1
     db.commit()
         
+async def robar_draft_logic(draw_data: Dict, db) -> Dict:
+    """
+    Roba una carta del mazo draft, la agrega a la mano del jugador,
+    y la reemplaza con la siguiente carta disponible del mazo regular.
+    Retorna las 3 cartas draft actualizadas y emite broadcast.
+    """
+    try:
+        player_id = draw_data["player_id"]
+        game_id = draw_data["game_id"]
+        card_id = draw_data["card_id"]
         
+        game_service = GameService(db)
+        player_service = PlayerService(db)
+
+        # 2) Validar que la mano del jugador no esté completa (máximo 3 cartas)
+        current_hand = db.query(Card).filter(
+            Card.player_id == player_id,
+            Card.game_id == game_id,
+            Card.discarded.is_(False)
+        ).all()
+        if len(current_hand) >= 6:
+            raise HTTPException(status_code=400, detail="La mano del jugador está completa")
+
+        # 3) Validar que la carta seleccionada está en el draft
+        draft_card = db.query(Card).join(Deck, Card.card_id == Deck.card_id).filter(
+            Card.card_id == card_id,
+            Card.game_id == game_id,
+            Card.player_id.is_(None),
+            Card.discarded.is_(False),
+            Deck.draft.is_(True)
+        ).first()
+        
+        if not draft_card:
+            raise HTTPException(status_code=404, detail="Carta no encontrada en el draft")
+
+        # 4) Asignar la carta draft al jugador
+        draft_card.player_id = player_id
+
+        # 5) Actualizar Deck: quitar del draft
+        deck_row = db.query(Deck).filter(
+            Deck.card_id == card_id,
+            Deck.game_id == game_id
+        ).first()
+        
+        if not deck_row:
+            raise HTTPException(status_code=404, detail="Fila de Deck no encontrada")
+        
+        # Guardar la posición del draft que se va a liberar
+        position_draft_to_fill = deck_row.position_draft
+        
+        # Actualizar Deck: quitar del draft
+        deck_row.draft = False
+        deck_row.taken = True
+        deck_row.position_draft = None
+        
+        db.flush()
+
+        # 6) Obtener la siguiente carta del mazo regular para reemplazar en draft
+        next_regular = (
+            db.query(Deck)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.position_regular.isnot(None),
+                Deck.discarded.is_(False),
+                Deck.taken.is_(False),
+                Deck.draft.is_(False)
+            )
+            .order_by(Deck.position_regular.asc())
+            .first()
+        )
+        
+        # Cartas restantes en mazo (Deck no descartado)
+        remaining = game_service.remaining_cards(game_id)
+        
+        amount = 6 - player_service.player_hand_count(game_id, player_id)
+        if amount <= 0:
+            raise HTTPException(status_code=400, detail="No puedes robar cartas si ya tienes 6 o más cartas en la mano")
+        
+        """query = (
+             db.query(Deck, Card)
+             .join(Card, Card.card_id == Deck.card_id)
+             .filter(
+                 Deck.game_id == game_id,
+                 Deck.discarded.is_(False),
+                 Deck.taken.is_(False),
+                 Deck.draft.is_(False),
+                 Deck.position_regular.isnot(None),
+                 Card.game_id == game_id,
+                 Card.player_id.is_(None),
+                 Card.discarded.is_(False),
+                 Card.card_type != "murderer_escapes"
+             )
+             .order_by(Deck.position_regular.asc())
+             .limit(amount)
+         )
+        
+        rows = query.all()"""
+        
+        if remaining <= 1:
+            game = db.query(Game).filter(Game.game_id == game_id).first()
+            if game:
+                game.state = "finished"
+                db.commit()
+
+                murderer_player = (
+                    db.query(Player)
+                    .filter(Player.game_id == game_id, Player.murderer.is_(True))
+                    .first()
+                )
+                accomplice_player = (
+                    db.query(Player)
+                    .filter(Player.game_id == game_id, Player.accomplice.is_(True))
+                    .first()
+                )
+
+                end_payload = {
+                    "titulo": "partida_termino",
+                    "datos": {
+                        "game_id": game_id,
+                        "state": game.state,
+                        "winner_murderer": murderer_player.player_id if murderer_player else None,
+                        "winner_accomplice": accomplice_player.player_id if accomplice_player else None
+                    }
+                }
+                await manager.broadcast(jsonable_encoder(end_payload), str(game_id))
+
+                return {
+                    "game_id": game_id,
+                    "state": game.state,
+                    "winner_murderer": murderer_player and murderer_player.player_id,
+                    "winner_accomplice": accomplice_player and accomplice_player.player_id,
+                }
+
+        if next_regular:
+            # Mover al draft
+            next_regular.draft = True
+            next_regular.position_draft = position_draft_to_fill
+            next_regular.position_regular = None
+
+        db.commit()
+
+        # 7) Obtener las 3 cartas draft actualizadas
+        draft_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.draft.is_(True),
+                Card.discarded.is_(False)
+            )
+            .all()
+        )
+
+        draft_cards_serializable = [
+            {
+                "card_id": c.card_id,
+                "game_id": c.game_id,
+                "card_type": c.card_type,
+                "description": c.description
+            }
+            for c in draft_cards
+        ]
+
+        # 8) Obtener mano actualizada del jugador
+        updated_hand = db.query(Card).filter(
+            Card.player_id == player_id,
+            Card.game_id == game_id,
+            Card.discarded.is_(False)
+        ).all()
+
+        player_hand_serializable = [
+            {
+                "card_id": c.card_id,
+                "game_id": c.game_id,
+                "card_type": c.card_type,
+                "description": c.description
+            }
+            for c in updated_hand
+        ]
+        
+        # 9) Broadcast: notificar al jugador su mano actualizada
+        await manager.broadcast({
+            "titulo": "jugador_repone",
+            "datos": {
+                "game_id": game_id,
+                "player_id": player_id,
+                "new_player_hand": player_hand_serializable
+            }
+        }, str(game_id))
+
+        # 10) Broadcast: notificar a todos los jugadores el draft actualizado
+        await manager.broadcast({
+            "titulo": "robar_draft",
+            "datos": {
+                "game_id": game_id,
+                "draft_cards": draft_cards_serializable
+            }
+        }, str(game_id))
+
+        return {
+            "player_id": player_id,
+            "game_id": game_id,
+            "draft_cards": draft_cards_serializable,
+            "player_hand": player_hand_serializable
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al robar del draft: {str(e)}")      
         
 
 async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
