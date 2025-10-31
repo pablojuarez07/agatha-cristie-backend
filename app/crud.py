@@ -1270,6 +1270,76 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
             if not card:
                 raise HTTPException(status_code=404, detail="Carta no encontrada")
             
+            if card.card_type == "detective":
+                description = str(card.description)
+                if description == "14":
+                    raise HTTPException(status_code=400, detail="Harley Quin no puede agregarse a sets existentes")
+
+                game = db.query(Game).filter(Game.game_id == game_id).first()
+                if not game:
+                    raise HTTPException(status_code=404, detail="Partida no encontrada")
+                if game.turn_player_id != player_id:
+                    raise HTTPException(status_code=400, detail="No es tu turno")
+                
+                active_sets = db.query(Sets).filter(
+                    Sets.game_id == game_id,
+                    Sets.status == "played"
+                ).all()
+                
+                if description == "15":
+                    # Ariadne: solo sets de OTROS jugadores
+                    set_list = active_sets.filter(Sets.player_id != player_id).all()
+                else:
+                    player_sets = db.query(Sets).filter(Sets.player_id == player_id).all()
+                    candidate_sets = []
+                    for s in player_sets:
+                        set_code = str(s.detective_type)
+                        valid = (
+                            (description == set_code) or
+                            ({description, set_code} == {"12", "13"}) or
+                            (set_code == "12_13" and description in {"12", "13"})
+                        )
+                        if valid:
+                            candidate_sets.append(s)
+                        sets_payload = []
+                for s in candidate_sets:
+                    set_cards = db.query(SetCards).filter(SetCards.set_id == s.set_id).all()
+                    sc_ids = [sc.card_id for sc in set_cards]
+                    cards = db.query(Card).filter(Card.card_id.in_(sc_ids)).all()
+                    owner = db.query(Player).filter(Player.player_id == s.player_id).first()
+                    sets_payload.append({
+                        "set_id": s.set_id,
+                        "detective_type": s.detective_type,
+                        "owner_player_id": s.player_id,
+                        "owner_player_name": owner.name if owner else None,
+                        "cards": [{"card_id": c.card_id, "description": c.description} for c in cards]
+                    })
+
+                game.event_active = "choose_set_to_extend"
+                db.commit()
+
+                await manager.broadcast({
+                    "titulo": "elegir_set_para_agregar",
+                    "datos": {
+                        "game_id": game_id,
+                        "actor_player_id": player_id,
+                        "card_id": card.card_id,
+                        "card_description": description,
+                        "sets": sets_payload
+                    }
+                }, str(game_id))
+
+                return {
+                    "message": "Elige un set para agregar la carta",
+                    "event_executed": "choose_set_to_extend",
+                    "game_id": game_id,
+                    "player_id": player_id,
+                    "additional_data": {
+                        "card_id": card.card_id,
+                        "candidates": [s.set_id for s in candidate_sets]
+                    }
+                }
+            
 
             # En cualquier otro caso de 1 carta => evento normal
             return await play_event_logic(player_id, game_id, card_ids[0], db)
