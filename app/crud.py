@@ -2052,10 +2052,18 @@ async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id
             raise HTTPException(status_code=404, detail="Partida no encontrada")
         
         # Obtener todos los secretos revelados de la partida
-        revealed_secrets = db.query(Secret).filter(
+        murderer = db.query(Player).filter(Player.game_id == game_id, Player.murderer.is_(True)).first()
+        accomplice = db.query(Player).filter(Player.game_id == game_id, Player.accomplice.is_(True)).first()
+        excluded_owner_ids = [p.player_id for p in [murderer, accomplice] if p]
+
+        # Obtener todos los secretos revelados válidos (excluyendo asesino/complice)
+        secrets_q = db.query(Secret).filter(
             Secret.game_id == game_id,
             Secret.revealed == True
-        ).all()
+        )
+        if excluded_owner_ids:
+            secrets_q = secrets_q.filter(Secret.player_id.notin_(excluded_owner_ids))
+        revealed_secrets = secrets_q.all()
         
         if not revealed_secrets:
             raise HTTPException(
@@ -2110,11 +2118,19 @@ async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id
 async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secret_id: int, target_player_id: int, event_card_id: int, db) -> Dict:
     """Aplica el efecto completo de And Then There Was One More"""
     try:
+        murderer = db.query(Player).filter(Player.game_id == game_id, Player.murderer.is_(True)).first()
+        accomplice = db.query(Player).filter(Player.game_id == game_id, Player.accomplice.is_(True)).first()
+        excluded_owner_ids = [p.player_id for p in [murderer, accomplice] if p]
+        
         # Obtener el secreto
         secret = db.query(Secret).filter(
             Secret.secret_id == secret_id,
             Secret.game_id == game_id
         ).first()
+
+        if excluded_owner_ids:
+            secret_q = secret_q.filter(Secret.player_id.notin_(excluded_owner_ids))
+        secret = secret_q.first()
         
         if not secret:
             raise HTTPException(status_code=404, detail="Secreto no encontrado")
@@ -3244,12 +3260,20 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
         if not game:
             raise HTTPException(status_code=404, detail="Partida no encontrada")
 
+        # Excluir secretos del asesino y cómplice
+        murderer = db.query(Player).filter(Player.game_id == game_id, Player.murderer.is_(True)).first()
+        accomplice = db.query(Player).filter(Player.game_id == game_id, Player.accomplice.is_(True)).first()
+        excluded_owner_ids = [p.player_id for p in [murderer, accomplice] if p]
+
         # Validar que el secreto existe y está revelado
-        secret = db.query(Secret).filter(
+        query = db.query(Secret).filter(
             Secret.secret_id == secret_id,
             Secret.game_id == game_id,
             Secret.revealed == True
-        ).first()
+        )
+        if excluded_owner_ids:
+            query = query.filter(Secret.player_id.notin_(excluded_owner_ids))
+        secret = query.first()
         
         if not secret:
             raise HTTPException(

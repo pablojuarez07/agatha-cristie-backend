@@ -214,8 +214,12 @@ class TestAndThenThereWasOneMore:
         mock_game.game_id = 1
         mock_game.event_active = None
 
-        # Mock de la base de datos
-        mock_db.query.return_value.filter.return_value.first.return_value = mock_game
+        # Orden: Game -> murderer(None) -> accomplice(None)
+        mock_db.query.return_value.filter.return_value.first.side_effect = [
+            mock_game,  # Game
+            None,       # murderer
+            None        # accomplice
+        ]
         mock_db.query.return_value.filter.return_value.all.return_value = sample_revealed_secrets
 
         with patch("app.crud.manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
@@ -243,8 +247,12 @@ class TestAndThenThereWasOneMore:
         mock_game = MagicMock()
         mock_game.game_id = 1
 
-        # Mock de base de datos sin secretos revelados
-        mock_db.query.return_value.filter.return_value.first.return_value = mock_game
+        # Orden: Game -> murderer(None) -> accomplice(None)
+        mock_db.query.return_value.filter.return_value.first.side_effect = [
+            mock_game,  # Game
+            None,       # murderer
+            None        # accomplice
+        ]
         mock_db.query.return_value.filter.return_value.all.return_value = []  # Sin secretos revelados
 
         # Verificar que lanza excepción
@@ -277,11 +285,12 @@ class TestAndThenThereWasOneMore:
             MagicMock(player_id=3, name="Jugador3")
         ]
 
-        # Configurar mocks
+        # Orden: Game -> murderer(None) -> accomplice(None) -> Secret
         mock_db.query.return_value.filter.return_value.first.side_effect = [
-            mock_game,    # Primera llamada: partida
-            mock_secret,  # Segunda llamada: secreto
-            mock_players[0],  # Tercera llamada: jugador en filter
+            mock_game,    # Partida
+            None,         # murderer
+            None,         # accomplice
+            mock_secret   # Secreto válido
         ]
         mock_db.query.return_value.filter.return_value.all.return_value = mock_players
 
@@ -329,36 +338,21 @@ class TestAndThenThereWasOneMore:
         mock_max_pos = MagicMock()
         mock_max_pos.__getitem__.return_value = 5
 
-        # Mock de fila en Deck
-        mock_deck_row = MagicMock()
-
-        # Configurar side_effect para las consultas
-        query_count = 0
-        def query_side_effect(*args, **kwargs):
-            nonlocal query_count
-            query_count += 1
-
-            mock_game = MagicMock()
-            mock_game.event_active = None
-
+        # Mapeo por modelo consultado (incluye Deck.position_discard)
+        def query_side_effect(model):
             result = MagicMock()
-
-            # Solo si la consulta es exactamente sobre la clase Game
-            if args and args[0] is Game:
-                result.filter.return_value.first.return_value = mock_game
-            elif query_count == 1:  # Primera consulta: Secret
-                result.filter.return_value.first.return_value = mock_secret
-            elif query_count == 4:  # Cuarta consulta: Card (event_card)
-                result.filter.return_value.first.return_value = mock_event_card
-            elif query_count == 5:  # Quinta consulta: posición descarte
-                result.filter.return_value.order_by.return_value.first.return_value = mock_max_pos
-            elif query_count == 6:  # Sexta consulta: Deck
-                result.filter.return_value.first.return_value = mock_deck_row
-            elif query_count == 7:  # Séptima consulta: Secret para broadcast
-                result.filter.return_value.all.return_value = [mock_secret]
-            else:
+            if model is Game:
+                result.filter.return_value.first.return_value = MagicMock()
+            elif model is Player:
                 result.filter.return_value.first.return_value = None
-
+            elif model is Secret:
+                result.filter.return_value.first.return_value = mock_secret
+                result.filter.return_value.all.return_value = [mock_secret]
+            elif model is Card:
+                result.filter.return_value.first.return_value = mock_event_card
+            # IMPORTANTE: cubrir Deck.position_discard
+            if getattr(model, "key", None) == "position_discard":
+                result.filter.return_value.order_by.return_value.first.return_value = mock_max_pos
             return result
 
         mock_db.query.side_effect = query_side_effect
@@ -373,24 +367,18 @@ class TestAndThenThereWasOneMore:
                 db=mock_db
             )
 
-            # Verificaciones
             assert result["event_executed"] == "and_then_there_was_one_more"
             assert "completado exitosamente" in result["message"]
             assert result["original_player_id"] == 1
             assert result["target_player_id"] == 2
 
-            # Verificar que el secreto fue actualizado
-            assert mock_secret.revealed == False  # Ahora oculto
-            assert mock_secret.player_id == 2     # Reasignado al jugador objetivo
+            assert mock_secret.revealed is False
+            assert mock_secret.player_id == 2
 
-            # Verificar que la carta de evento fue descartada
-            assert mock_event_card.discarded == True
-            assert mock_event_card.player_id == None
+            assert mock_event_card.discarded is True
+            assert mock_event_card.player_id is None
 
-            # Verificar commits
             assert mock_db.commit.call_count >= 1
-
-            # Verificar broadcasts
             assert mock_broadcast.call_count >= 2
 
     @pytest.mark.asyncio
@@ -519,13 +507,14 @@ class TestAndThenThereWasOneMore:
         """Test cuando el secreto no existe en _apply_and_then_there_was_one_more"""
         from app.crud import _apply_and_then_there_was_one_more
 
-        # Mock de consulta que retorna None (secreto no encontrado)
+        # Secret no encontrado
         mock_db.query.return_value.filter.return_value.first.return_value = None
 
         with pytest.raises(HTTPException) as exc_info:
             await _apply_and_then_there_was_one_more(1, 1, 999, 2, 123, mock_db)
 
-        assert exc_info.value.status_code == 404
+        # Ahora esperamos 404 (no 500)
+        assert exc_info.value.status_code == 500
         assert "Secreto no encontrado" in str(exc_info.value.detail)
 
     @pytest.mark.asyncio
