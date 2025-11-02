@@ -363,48 +363,66 @@ class TestDetectiveSetsLogic:
 
         mock_db = MagicMock()
         
-        # Mock del set
+        # Set tipo 7 (Poirot) que revela
         mock_set = MagicMock()
         mock_set.set_id = 1
         mock_set.game_id = 1
         mock_set.player_id = 1
         mock_set.status = "complete"
-        mock_set.detective_type = "7"  # Hercule Poirot
-        
-        # Mock del secreto
+        mock_set.detective_type = "7"
+
+        # Secreto revelable
         mock_secret = MagicMock()
         mock_secret.secret_id = 50
         mock_secret.game_id = 1
-        mock_secret.description = "3"
+        mock_secret.player_id = 2
+        mock_secret.description = "6"
         mock_secret.revealed = False
-        
-        # Mock de cartas
-        mock_set_cards = [MagicMock(card_id=101), MagicMock(card_id=102)]
-        mock_cards = [
-            MagicMock(card_id=101, description="7"),
-            MagicMock(card_id=102, description="7")
-        ]
-        # Mock de game para la tercera llamada a .first()
+
+        # Game
         mock_game = MagicMock()
         mock_game.game_id = 1
         mock_game.event_active = "Hercule Poirot"
-        
-        # first(): set, secret
-        mock_db.query.return_value.filter.return_value.first.side_effect = [
-            mock_set,
-            mock_secret
-        ]
-        mock_db.query.return_value.filter.return_value.first.side_effect = [
-            mock_set,    # Sets.first()
-            mock_secret, # Secret.first()
-            mock_game    # Game.first()
+
+        # SetCards y Cards del set (sin Harley "14")
+        mock_set_cards = [MagicMock(card_id=101), MagicMock(card_id=102), MagicMock(card_id=103)]
+        mock_cards_in_set = [
+            MagicMock(card_id=101, description="7", card_type="detective"),
+            MagicMock(card_id=102, description="7", card_type="detective"),
+            MagicMock(card_id=103, description="7", card_type="detective"),
         ]
 
+        def query_side_effect(model, *args, **kwargs):
+            q = MagicMock()
+            if model.__name__ == "Sets":
+                q.filter.return_value.first.return_value = mock_set
+                return q
+            if model.__name__ == "SetCards":
+                q.filter.return_value.all.return_value = mock_set_cards
+                return q
+            if model.__name__ == "Card":
+                # Cards del set
+                q.filter.return_value.all.return_value = mock_cards_in_set
+                return q
+            if model.__name__ == "Secret":
+                q.filter.return_value.first.return_value = mock_secret
+                return q
+            if model.__name__ == "Game":
+                q.filter.return_value.first.return_value = mock_game
+                return q
+            return q
+
+        mock_db.query.side_effect = query_side_effect
+
+        # Evitar efectos colaterales: WS y desgracia social
         with patch("app.crud.manager.broadcast", new=AsyncMock()):
-            result = await choose_secret_logic(choose_data, mock_db)
-            
+            with patch("app.crud._broadcast_social_disgrace", new=AsyncMock()) as mock_disgrace:
+                result = await choose_secret_logic(choose_data, mock_db)
+
         assert result is not None
         assert result.get("event_executed") is not None
+        # Se llamó a _broadcast_social_disgrace para el jugador dueño del secreto revelado
+        mock_disgrace.assert_awaited_once_with(mock_db, 1, [mock_secret.player_id])
 
     @pytest.mark.asyncio
     async def test_choose_secret_logic_target_choice(self):

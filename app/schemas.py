@@ -34,6 +34,7 @@ class PlayerBase(BaseModel):
     avatar: str
     murderer: bool = False
     accomplice: bool = False
+    social_disgrace: bool = False
 
 class GameBase(BaseModel):
     game_id: int = None
@@ -199,3 +200,8 @@ class ElegirSecretoEventRequest(BaseModel):
     game_id: int
     secret_id: int
     event_card_id: Optional[int] = None
+
+class RobarDraftRequest(BaseModel):
+    game_id: int
+    player_id: int
+    card_id: int

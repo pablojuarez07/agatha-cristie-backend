@@ -176,3 +176,20 @@ async def event_choose_set(body: ChooseSetEventRequest, db: db_dependency):
             detail=f"Error interno del servidor: {str(e)}"
         )
         
+@router.put("/robar_draft", status_code=status.HTTP_200_OK)
+async def robar_draft(
+    request: RobarDraftRequest,
+    db: Annotated[Session, Depends(get_db)]
+):
+    """
+    Roba una carta del mazo draft y la asigna al jugador.
+    Reemplaza la carta robada con la siguiente del mazo regular.
+    Retorna las cartas draft actualizadas y la mano del jugador.
+    """
+    try:
+        result = await robar_draft_logic(request.dict(), db)
+        return result
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error interno: {str(e)}")
