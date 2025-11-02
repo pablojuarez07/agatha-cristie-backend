@@ -531,6 +531,112 @@ async def init_game_logic(game_id: int, db) -> Dict:
             detail=f"Error al iniciar la partida: {str(e)}"
         )
 
+async def abandon_game_logic(player_id: int, ws_id: str, db) -> Dict:
+    """
+    Abandona una partida que no está iniciada:
+      - Si el jugador NO es host: elimina al jugador del lobby.
+      - Si el jugador es host: elimina la partida completa.
+    """
+    try:
+        player = db.query(Player).filter(Player.player_id == player_id).first()
+        if not player:
+            raise HTTPException(status_code=404, detail="Jugador no encontrado")
+
+        game = db.query(Game).filter(Game.game_id == player.game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+        if game.state != "waiting":
+            raise HTTPException(status_code=400, detail="Solo se puede abandonar la partida antes de que inicie")
+
+        game_id = game.game_id
+        is_host = (game.host_id == player_id)
+
+        if is_host:
+            # 1) Romper la FK del host antes de borrar jugadores (evita 1451)
+            game.host_id = None
+            db.commit()
+
+            # 2) Borrar jugadores del lobby
+            db.query(Player).filter(Player.game_id == game_id).delete(synchronize_session=False)
+            db.commit()
+
+            # 3) Borrar la partida
+            db.delete(game)
+            db.commit()
+
+            # WS al room: avisar que el host salió y la partida se canceló
+            await manager.broadcast({
+                "titulo": "partida_cancelada",
+                "datos": {
+                    "game_id": game_id,
+                    "message": "El host ha abandonado la partida, la partida ha sido cancelada."
+                }
+            }, str(game_id))
+
+            # Desasignar el game_id de todas las conexiones de ese room
+            for g, w, _ in list(manager.connections):
+                if g == str(game_id):
+                    manager.set_game(w, None)
+            
+            # WS global: remover de la lista de partidas
+            await manager.broadcast({
+                "titulo": "partida_eliminada",
+                "datos": {
+                    "game_id": game_id
+                }
+            })
+
+            return {
+                "game_id": game_id,
+                "player_id": player_id,
+                "game_deleted": True,
+                "message": "El host ha abandonado la partida, la partida ha sido cancelada y borrada."
+            }
+
+        # Jugador normal abandona
+        db.delete(player)
+        db.commit()
+
+        remaining = db.query(Player).filter(Player.game_id == game_id).count()
+
+        # WS al room: avisar que un jugador salió y actualizar conteo
+        await manager.broadcast({
+            "titulo": "jugador_abandona_lobby",
+            "datos": {
+                "game_id": game_id,
+                "exit_player_id": player_id,
+                "player_count": remaining,
+                "message": "Un jugador ha abandonado el lobby."
+            }
+        }, str(game_id))
+
+        # Desasignar el game_id del WS de ese jugador
+        manager.set_game(ws_id, None)
+        
+        # WS global opcional: actualizar contador en la lista
+        await manager.broadcast({
+            "titulo": "jugador_salio_lista",
+            "datos": {
+                "game_id": game_id,
+                "player_count": remaining
+            }
+        })
+
+        return {
+            "game_id": game_id,
+            "player_id": player_id,
+            "game_deleted": False,
+            "player_count": remaining,
+            "message": "Un jugador ha abandonado el lobby."
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al abandonar partida: {str(e)}")
+
 def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
     """Obtener las cartas en la mano de un jugador"""
     try:
