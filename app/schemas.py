@@ -33,6 +33,7 @@ class PlayerBase(BaseModel):
     avatar: str
     murderer: bool = False
     accomplice: bool = False
+    social_disgrace: bool = False
 
 class GameBase(BaseModel):
     game_id: int = None
