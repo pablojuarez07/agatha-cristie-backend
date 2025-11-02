@@ -1110,25 +1110,43 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
 
             # Si el set tiene Harley Quin (14): transferir boca abajo al dueño
             if has_harley_quin:
-                owner_id = detective_set.player_id
-                secret.player_id = owner_id
-                secret.revealed = False
-                db.commit()
+                message = "Secreto transferido al dueño del set (boca abajo)"
+                    
+                if secret.description in ["3","4"]:
+                    message = "Secreto de tipo Complice no puede ser transferido",
+                    await manager.broadcast({
+                        "titulo": "robar_complice",
+                        "datos": {
+                            "game_id": game_id,
+                            "set_id": set_id,
+                            "from_player_id": player_id,
+                            "secret_id": secret.secret_id,
+                            "error": message,
+                        }
+                    }, str(game_id))
+                    
+                else:
+                    owner_id = detective_set.player_id
+                    secret.player_id = owner_id
+                    secret.revealed = False
+                    message = "Secreto transferido al dueño del set (boca abajo)"
+                    db.commit()
 
-                await manager.broadcast({
-                    "titulo": "robar_secreto",
-                    "datos": {
-                        "game_id": game_id,
-                        "set_id": set_id,
-                        "from_player_id": player_id,
-                        "to_player_id": owner_id,
-                        "secret_id": secret.secret_id,
-                        "secreto_revelado": secret.revealed
-                    }
-                }, str(game_id))
+                    await manager.broadcast({
+                        "titulo": "robar_secreto",
+                        "datos": {
+                            "game_id": game_id,
+                            "set_id": set_id,
+                            "from_player_id": player_id,
+                            "to_player_id": owner_id,
+                            "secret_id": secret.secret_id,
+                            "secreto_revelado": secret.revealed,
+                            "error": message,
+                        }
+                    }, str(game_id))
 
                 return {
-                    "message": "Secreto revelado y transferido al dueño del set (boca abajo)",
+                    "message": message,
                     "event_executed": "satterthwaite_harley_transfer",
                     "game_id": game_id,
                     "player_id": player_id
@@ -2050,11 +2068,12 @@ async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id
         game = db.query(Game).filter(Game.game_id == game_id).first()
         if not game:
             raise HTTPException(status_code=404, detail="Partida no encontrada")
-        
-        # Obtener todos los secretos revelados de la partida
+
+        # Obtener todos los secretos revelados válidos (excluyendo asesino/complice)
         revealed_secrets = db.query(Secret).filter(
             Secret.game_id == game_id,
-            Secret.revealed == True
+            Secret.revealed == True,
+            Secret.description.notin_(["3", "4"])
         ).all()
         
         if not revealed_secrets:
@@ -3430,12 +3449,15 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
         if not game:
             raise HTTPException(status_code=404, detail="Partida no encontrada")
 
+
         # Validar que el secreto existe y está revelado
-        secret = db.query(Secret).filter(
+        query = db.query(Secret).filter(
             Secret.secret_id == secret_id,
             Secret.game_id == game_id,
-            Secret.revealed == True
-        ).first()
+            Secret.revealed == True,
+            Secret.description.notin_(["3", "4"])
+        )
+        secret = query.first()
         
         if not secret:
             raise HTTPException(
