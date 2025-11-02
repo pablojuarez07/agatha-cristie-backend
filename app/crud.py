@@ -3544,6 +3544,6 @@ async def _broadcast_social_disgrace(db, game_id: int, player_ids: List[int]) ->
         "titulo": "desgracia_social_actualizada",
         "datos": {
             "game_id": game_id,
-            "players": updates
+            "players_social_disgrace": updates
         }
     }, str(game_id))
