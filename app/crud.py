@@ -2123,11 +2123,10 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
         excluded_owner_ids = [p.player_id for p in [murderer, accomplice] if p]
         
         # Obtener el secreto
-        secret = db.query(Secret).filter(
+        secret_q = db.query(Secret).filter(
             Secret.secret_id == secret_id,
             Secret.game_id == game_id
-        ).first()
-
+        )
         if excluded_owner_ids:
             secret_q = secret_q.filter(Secret.player_id.notin_(excluded_owner_ids))
         secret = secret_q.first()
@@ -2148,7 +2147,7 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
             Secret.player_id == original_player_id
         ).all()
         
-        #original_desgracia_social = all(secret.revealed for secret in original_player_secrets)
+        original_desgracia_social = all(secret.revealed for secret in original_player_secrets)
 
         # Verificar desgracia social para jugador objetivo
         target_player_secrets = db.query(Secret).filter(
@@ -2156,7 +2155,7 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
             Secret.player_id == target_player_id
         ).all()
         
-        #target_desgracia_social = all(secret.revealed for secret in target_player_secrets)
+        target_desgracia_social = all(secret.revealed for secret in target_player_secrets)
 
         # Descarta la carta de evento
         event_card = db.query(Card).filter(
@@ -2264,7 +2263,7 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
         }, str(game_id))
 
         # Broadcast de desgracia social si cambió
-        """
+        
         await manager.broadcast({
             "titulo": "desgracia_social_actualizada",
             "datos": {
@@ -2281,7 +2280,7 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
                 ]
             }
         }, str(game_id))
-        """
+        
         # Limpiar evento activo
 
         return {
@@ -2291,9 +2290,9 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
             "player_id": player_id,
             "secret_id": secret_id,
             "original_player_id": original_player_id,
-            "target_player_id": target_player_id
-            #"original_desgracia_social": original_desgracia_social,
-            #"target_desgracia_social": target_desgracia_social
+            "target_player_id": target_player_id,
+            "original_desgracia_social": original_desgracia_social,
+            "target_desgracia_social": target_desgracia_social
         }
 
     except HTTPException:

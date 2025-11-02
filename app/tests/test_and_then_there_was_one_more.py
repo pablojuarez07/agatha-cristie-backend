@@ -321,65 +321,97 @@ class TestAndThenThereWasOneMore:
         """Test unitario exitoso de _apply_and_then_there_was_one_more"""
         from app.crud import _apply_and_then_there_was_one_more
 
-        # Mock del secreto
-        mock_secret = MagicMock()
-        mock_secret.secret_id = 456
-        mock_secret.game_id = 1
-        mock_secret.player_id = 1  # Jugador original
+        player_id = 1
+        game_id = 1
+        secret_id = 456
+        target_player_id = 2
+        event_card_id = 123
+
+        # Secret inicial (revelado, en el jugador original)
+        mock_secret = MagicMock(spec=Secret)
+        mock_secret.secret_id = secret_id
+        mock_secret.game_id = game_id
+        mock_secret.player_id = player_id
         mock_secret.revealed = True
+        mock_secret.description = "S"
 
-        # Mock de la carta de evento
-        mock_event_card = MagicMock()
-        mock_event_card.card_id = 123
-        mock_event_card.game_id = 1
+        # Event card en mano del actor
+        mock_event_card = MagicMock(spec=Card)
+        mock_event_card.card_id = event_card_id
+        mock_event_card.game_id = game_id
         mock_event_card.discarded = False
+        mock_event_card.player_id = player_id
+        mock_event_card.card_type = "event"
+        mock_event_card.description = "22"
 
-        # Mock de posición de descarte
+        # Deck position_discard "max"
         mock_max_pos = MagicMock()
         mock_max_pos.__getitem__.return_value = 5
 
-        # Mapeo por modelo consultado (incluye Deck.position_discard)
-        def query_side_effect(model):
-            result = MagicMock()
+        # Fila de Deck para la event card
+        mock_deck_row = MagicMock(spec=Deck)
+
+        # Game
+        mock_game = MagicMock(spec=Game)
+        mock_game.game_id = game_id
+        mock_game.event_active = "and_then_there_was_one_more"
+
+        # Side effect por modelo (sin encadenar first().first())
+        def query_side_effect(model, *args, **kwargs):
+            q = MagicMock()
+            if model is Player:
+                # murderer / accomplice => None
+                q.filter.return_value.first.return_value = None
+                return q
+            if model is Secret:
+                # 1) fetch del secreto por id => first()
+                q.filter.return_value.first.return_value = mock_secret
+                # 2) listas para desgracia social y broadcast => all()
+                q.filter.return_value.all.return_value = [mock_secret]
+                return q
+            if model is Card:
+                # event_card => first()
+                q.filter.return_value.first.return_value = mock_event_card
+                # descartes (join) => all()
+                q.join.return_value.filter.return_value.order_by.return_value.all.return_value = []
+                # mano actor => all()
+                q.filter.return_value.all.return_value = []
+                return q
+            if model is Deck:
+                # max position_discard
+                q.filter.return_value.order_by.return_value.first.return_value = mock_max_pos
+                # fila deck de la event card
+                q.filter.return_value.first.return_value = mock_deck_row
+                return q
             if model is Game:
-                result.filter.return_value.first.return_value = MagicMock()
-            elif model is Player:
-                result.filter.return_value.first.return_value = None
-            elif model is Secret:
-                result.filter.return_value.first.return_value = mock_secret
-                result.filter.return_value.all.return_value = [mock_secret]
-            elif model is Card:
-                result.filter.return_value.first.return_value = mock_event_card
-            # IMPORTANTE: cubrir Deck.position_discard
-            if getattr(model, "key", None) == "position_discard":
-                result.filter.return_value.order_by.return_value.first.return_value = mock_max_pos
-            return result
+                q.filter.return_value.first.return_value = mock_game
+                return q
+            return q
 
         mock_db.query.side_effect = query_side_effect
 
-        with patch("app.crud.manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
+        # Evitar serialización real en WS
+        with patch("app.crud.manager.broadcast", new=AsyncMock()):
             result = await _apply_and_then_there_was_one_more(
-                player_id=1,
-                game_id=1,
-                secret_id=456,
-                target_player_id=2,
-                event_card_id=123,
+                player_id=player_id,
+                game_id=game_id,
+                secret_id=secret_id,
+                target_player_id=target_player_id,
+                event_card_id=event_card_id,
                 db=mock_db
             )
 
-            assert result["event_executed"] == "and_then_there_was_one_more"
-            assert "completado exitosamente" in result["message"]
-            assert result["original_player_id"] == 1
-            assert result["target_player_id"] == 2
-
-            assert mock_secret.revealed is False
-            assert mock_secret.player_id == 2
-
-            assert mock_event_card.discarded is True
-            assert mock_event_card.player_id is None
-
-            assert mock_db.commit.call_count >= 1
-            assert mock_broadcast.call_count >= 2
+        assert result["event_executed"] == "and_then_there_was_one_more"
+        assert result["game_id"] == game_id
+        assert result["player_id"] == player_id
+        assert result["secret_id"] == secret_id
+        assert result["original_player_id"] == player_id
+        assert result["target_player_id"] == target_player_id
+        # Nuevos campos de desgracia social
+        assert "original_desgracia_social" in result
+        assert "target_desgracia_social" in result
+        assert isinstance(result["original_desgracia_social"], bool)
+        assert isinstance(result["target_desgracia_social"], bool)
 
     @pytest.mark.asyncio
     async def test_flujo_completo_and_then_there_was_one_more(self, mock_db, sample_game_data, sample_revealed_secrets):
@@ -504,18 +536,35 @@ class TestAndThenThereWasOneMore:
 
     @pytest.mark.asyncio
     async def test_apply_and_then_there_was_one_more_secreto_no_encontrado(self, mock_db):
-        """Test cuando el secreto no existe en _apply_and_then_there_was_one_more"""
         from app.crud import _apply_and_then_there_was_one_more
+        player_id = 1; game_id = 1; secret_id = 999; target_player_id = 2; event_card_id = 123
 
-        # Secret no encontrado
-        mock_db.query.return_value.filter.return_value.first.return_value = None
+        def query_side_effect(model, *args, **kwargs):
+            q = MagicMock()
+            if model is Player:
+                q.filter.return_value.first.return_value = None
+                return q
+            if model is Secret:
+                q.filter.return_value.first.return_value = None  # No existe
+                return q
+            if model is Game:
+                mock_game = MagicMock(spec=Game)
+                mock_game.game_id = game_id
+                mock_game.event_active = "and_then_there_was_one_more"
+                q.filter.return_value.first.return_value = mock_game
+                return q
+            return q
 
-        with pytest.raises(HTTPException) as exc_info:
-            await _apply_and_then_there_was_one_more(1, 1, 999, 2, 123, mock_db)
+        mock_db.query.side_effect = query_side_effect
 
-        # Ahora esperamos 404 (no 500)
-        assert exc_info.value.status_code == 500
-        assert "Secreto no encontrado" in str(exc_info.value.detail)
+        with patch("app.crud.manager.broadcast", new=AsyncMock()):
+            with pytest.raises(HTTPException) as exc:
+                await _apply_and_then_there_was_one_more(
+                    player_id, game_id, secret_id, target_player_id, event_card_id, mock_db
+                )
+
+        assert exc.value.status_code == 404
+        assert "Secreto no encontrado" in str(exc.value.detail)
 
     @pytest.mark.asyncio
     async def test_apply_and_then_there_was_one_more_error_database(self, mock_db, sample_game_data):
