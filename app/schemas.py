@@ -198,6 +198,6 @@ class ElegirSecretoEventRequest(BaseModel):
     event_card_id: Optional[int] = None
 
 class RobarDraftRequest(BaseModel):
-    player_id: int
     game_id: int
+    player_id: int
     card_id: int

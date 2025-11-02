@@ -3235,8 +3235,8 @@ async def robar_draft_logic(draw_data: Dict, db) -> Dict:
     Retorna las 3 cartas draft actualizadas y emite broadcast.
     """
     try:
-        player_id = draw_data["player_id"]
         game_id = draw_data["game_id"]
+        player_id = draw_data["player_id"]
         card_id = draw_data["card_id"]
         
         game_service = GameService(db)
@@ -3301,30 +3301,6 @@ async def robar_draft_logic(draw_data: Dict, db) -> Dict:
         
         # Cartas restantes en mazo (Deck no descartado)
         remaining = game_service.remaining_cards(game_id)
-        
-        amount = 6 - player_service.player_hand_count(game_id, player_id)
-        if amount <= 0:
-            raise HTTPException(status_code=400, detail="No puedes robar cartas si ya tienes 6 o más cartas en la mano")
-        
-        """query = (
-             db.query(Deck, Card)
-             .join(Card, Card.card_id == Deck.card_id)
-             .filter(
-                 Deck.game_id == game_id,
-                 Deck.discarded.is_(False),
-                 Deck.taken.is_(False),
-                 Deck.draft.is_(False),
-                 Deck.position_regular.isnot(None),
-                 Card.game_id == game_id,
-                 Card.player_id.is_(None),
-                 Card.discarded.is_(False),
-                 Card.card_type != "murderer_escapes"
-             )
-             .order_by(Deck.position_regular.asc())
-             .limit(amount)
-         )
-        
-        rows = query.all()"""
         
         if remaining <= 1:
             game = db.query(Game).filter(Game.game_id == game_id).first()
