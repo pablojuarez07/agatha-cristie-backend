@@ -12,6 +12,7 @@ class Player(Base):
     avatar = Column(String(50), nullable=True)
     murderer =  Column(Boolean, nullable=False)
     accomplice =  Column(Boolean, nullable=False)
+    social_disgrace = Column(Boolean, nullable=False, default=False)
     
     game = relationship("Game", back_populates="players", foreign_keys=[game_id])
     cards = relationship("Card", back_populates="player")
