@@ -1110,25 +1110,43 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
 
             # Si el set tiene Harley Quin (14): transferir boca abajo al dueño
             if has_harley_quin:
-                owner_id = detective_set.player_id
-                secret.player_id = owner_id
-                secret.revealed = False
-                db.commit()
+                message = "Secreto transferido al dueño del set (boca abajo)"
+                    
+                if secret.description in ["3","4"]:
+                    message = "Secreto de tipo Complice no puede ser transferido",
+                    await manager.broadcast({
+                        "titulo": "robar_complice",
+                        "datos": {
+                            "game_id": game_id,
+                            "set_id": set_id,
+                            "from_player_id": player_id,
+                            "secret_id": secret.secret_id,
+                            "error": message,
+                        }
+                    }, str(game_id))
+                    
+                else:
+                    owner_id = detective_set.player_id
+                    secret.player_id = owner_id
+                    secret.revealed = False
+                    message = "Secreto transferido al dueño del set (boca abajo)"
+                    db.commit()
 
-                await manager.broadcast({
-                    "titulo": "robar_secreto",
-                    "datos": {
-                        "game_id": game_id,
-                        "set_id": set_id,
-                        "from_player_id": player_id,
-                        "to_player_id": owner_id,
-                        "secret_id": secret.secret_id,
-                        "secreto_revelado": secret.revealed
-                    }
-                }, str(game_id))
+                    await manager.broadcast({
+                        "titulo": "robar_secreto",
+                        "datos": {
+                            "game_id": game_id,
+                            "set_id": set_id,
+                            "from_player_id": player_id,
+                            "to_player_id": owner_id,
+                            "secret_id": secret.secret_id,
+                            "secreto_revelado": secret.revealed,
+                            "error": message,
+                        }
+                    }, str(game_id))
 
                 return {
-                    "message": "Secreto revelado y transferido al dueño del set (boca abajo)",
+                    "message": message,
                     "event_executed": "satterthwaite_harley_transfer",
                     "game_id": game_id,
                     "player_id": player_id
@@ -2050,20 +2068,13 @@ async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id
         game = db.query(Game).filter(Game.game_id == game_id).first()
         if not game:
             raise HTTPException(status_code=404, detail="Partida no encontrada")
-        
-        # Obtener todos los secretos revelados de la partida
-        murderer = db.query(Player).filter(Player.game_id == game_id, Player.murderer.is_(True)).first()
-        accomplice = db.query(Player).filter(Player.game_id == game_id, Player.accomplice.is_(True)).first()
-        excluded_owner_ids = [p.player_id for p in [murderer, accomplice] if p]
 
         # Obtener todos los secretos revelados válidos (excluyendo asesino/complice)
-        secrets_q = db.query(Secret).filter(
+        revealed_secrets = db.query(Secret).filter(
             Secret.game_id == game_id,
-            Secret.revealed == True
-        )
-        if excluded_owner_ids:
-            secrets_q = secrets_q.filter(Secret.player_id.notin_(excluded_owner_ids))
-        revealed_secrets = secrets_q.all()
+            Secret.revealed == True,
+            Secret.description.notin_(["3", "4"])
+        ).all()
         
         if not revealed_secrets:
             raise HTTPException(
@@ -2118,18 +2129,11 @@ async def play_and_then_there_was_one_more(player_id: int, game_id: int, card_id
 async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secret_id: int, target_player_id: int, event_card_id: int, db) -> Dict:
     """Aplica el efecto completo de And Then There Was One More"""
     try:
-        murderer = db.query(Player).filter(Player.game_id == game_id, Player.murderer.is_(True)).first()
-        accomplice = db.query(Player).filter(Player.game_id == game_id, Player.accomplice.is_(True)).first()
-        excluded_owner_ids = [p.player_id for p in [murderer, accomplice] if p]
-        
         # Obtener el secreto
-        secret_q = db.query(Secret).filter(
+        secret = db.query(Secret).filter(
             Secret.secret_id == secret_id,
             Secret.game_id == game_id
-        )
-        if excluded_owner_ids:
-            secret_q = secret_q.filter(Secret.player_id.notin_(excluded_owner_ids))
-        secret = secret_q.first()
+        ).first()
         
         if not secret:
             raise HTTPException(status_code=404, detail="Secreto no encontrado")
@@ -2147,7 +2151,7 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
             Secret.player_id == original_player_id
         ).all()
         
-        original_desgracia_social = all(secret.revealed for secret in original_player_secrets)
+        #original_desgracia_social = all(secret.revealed for secret in original_player_secrets)
 
         # Verificar desgracia social para jugador objetivo
         target_player_secrets = db.query(Secret).filter(
@@ -2155,7 +2159,7 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
             Secret.player_id == target_player_id
         ).all()
         
-        target_desgracia_social = all(secret.revealed for secret in target_player_secrets)
+        #target_desgracia_social = all(secret.revealed for secret in target_player_secrets)
 
         # Descarta la carta de evento
         event_card = db.query(Card).filter(
@@ -2263,7 +2267,7 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
         }, str(game_id))
 
         # Broadcast de desgracia social si cambió
-        
+        """
         await manager.broadcast({
             "titulo": "desgracia_social_actualizada",
             "datos": {
@@ -2280,7 +2284,7 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
                 ]
             }
         }, str(game_id))
-        
+        """
         # Limpiar evento activo
 
         return {
@@ -2290,9 +2294,9 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
             "player_id": player_id,
             "secret_id": secret_id,
             "original_player_id": original_player_id,
-            "target_player_id": target_player_id,
-            "original_desgracia_social": original_desgracia_social,
-            "target_desgracia_social": target_desgracia_social
+            "target_player_id": target_player_id
+            #"original_desgracia_social": original_desgracia_social,
+            #"target_desgracia_social": target_desgracia_social
         }
 
     except HTTPException:
@@ -3259,19 +3263,14 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
         if not game:
             raise HTTPException(status_code=404, detail="Partida no encontrada")
 
-        # Excluir secretos del asesino y cómplice
-        murderer = db.query(Player).filter(Player.game_id == game_id, Player.murderer.is_(True)).first()
-        accomplice = db.query(Player).filter(Player.game_id == game_id, Player.accomplice.is_(True)).first()
-        excluded_owner_ids = [p.player_id for p in [murderer, accomplice] if p]
 
         # Validar que el secreto existe y está revelado
         query = db.query(Secret).filter(
             Secret.secret_id == secret_id,
             Secret.game_id == game_id,
-            Secret.revealed == True
+            Secret.revealed == True,
+            Secret.description.notin_(["3", "4"])
         )
-        if excluded_owner_ids:
-            query = query.filter(Secret.player_id.notin_(excluded_owner_ids))
         secret = query.first()
         
         if not secret:
