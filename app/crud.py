@@ -132,9 +132,10 @@ def get_game_started_logic(game_id: int, db) -> Dict:
                 "murderer": player.murderer,
                 "accomplice": player.accomplice,
                 "is_host": player.player_id == game.host_id,
+                "social_disgrace":player.social_disgrace,
                 "hand_count": hand_count,
                 "hand_cards": player_cards_list,
-                "hand_secrets": player_secrets_list
+                "hand_secrets": player_secrets_list,
             })
         
         # Encontrar asesino y cómplice
@@ -260,7 +261,8 @@ async def create_game_logic(game, player, ws_id, db) -> Dict:
             birthday=player.birthday,
             avatar=player.avatar,
             murderer=False,
-            accomplice=False
+            accomplice=False,
+            social_disgrace=False
         )
         db.add(db_player)
         db.flush()
@@ -288,7 +290,8 @@ async def create_game_logic(game, player, ws_id, db) -> Dict:
             "player_id": db_player.player_id,
             "player_name": db_player.name,
             "birthday": db_player.birthday,
-            "avatar": db_player.avatar
+            "avatar": db_player.avatar,
+            "social_disgrace": db_player.social_disgrace,
         }
         
     except Exception as e:
@@ -322,7 +325,8 @@ async def join_game_logic(game_id, player, ws_id, db) -> Dict:
             birthday=player.birthday,
             avatar=player.avatar,
             murderer=False,
-            accomplice=False
+            accomplice=False,
+            social_disgrace=False
         )
         db.add(db_player)
         db.flush()
@@ -344,6 +348,7 @@ async def join_game_logic(game_id, player, ws_id, db) -> Dict:
                 "player_name": db_player.name,
                 "player_avatar": db_player.avatar,
                 "player_birthday": player_birthday,
+                "social_disgrace": db_player.social_disgrace,
             }
         }, str(game_id))
 
@@ -361,7 +366,8 @@ async def join_game_logic(game_id, player, ws_id, db) -> Dict:
             "player_id": db_player.player_id,
             "player_name": db_player.name,
             "birthday": db_player.birthday,
-            "avatar": db_player.avatar
+            "avatar": db_player.avatar,
+            "social_disgrace": db_player.social_disgrace,
         }
         
     except Exception as e:
@@ -1181,6 +1187,8 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
                 }
             }, str(game_id))
 
+            await _broadcast_social_disgrace(db, game_id, [secret.player_id])
+
             return {
                 "message": "Secreto revelado por el jugador objetivo",
                 "event_executed": "target_choose_and_reveal_secret",
@@ -1200,7 +1208,6 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             # Revelar primero
             secret.revealed = True
             detective_set.status = "played"
-            
 
             await manager.broadcast({
                 "titulo": "revelar_secreto",
@@ -1213,6 +1220,9 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
                     "secreto_revelado": secret.revealed
                 }
             }, str(game_id))
+
+            # NUEVO: tras revelar, actualizar desgracia social del jugador objetivo
+            await _broadcast_social_disgrace(db, game_id, [secret.player_id])
 
             # Si el set tiene Harley Quin (14): transferir boca abajo al dueño
             if has_harley_quin:
@@ -1250,6 +1260,9 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
                             "error": message,
                         }
                     }, str(game_id))
+
+                    # NUEVO: actualizar desgracia social de ambos (quien pierde y quien recibe)
+                    await _broadcast_social_disgrace(db, game_id, [player_id, owner_id])
 
                 return {
                     "message": message,
@@ -1296,6 +1309,9 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
                 }
             }, str(game_id))
 
+            # NUEVO: actualizar desgracia social del jugador objetivo al ocultar
+            await _broadcast_social_disgrace(db, game_id, [secret.player_id])
+
             return {
                 "message": "Secreto ocultado por el jugador objetivo",
                 "event_executed": "target_choose_and_reveal_secret",
@@ -1330,6 +1346,9 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
                     "secreto_revelado": secret.revealed
                 }
             }, str(game_id))
+
+            # NUEVO: actualizar desgracia social del jugador objetivo
+            await _broadcast_social_disgrace(db, game_id, [secret.player_id])
 
             return {
                 "message": "Secreto revelado por el jugador objetivo",
@@ -2251,22 +2270,6 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
         secret.revealed = False
         secret.player_id = target_player_id
 
-        # Verificar desgracia social para jugador original
-        original_player_secrets = db.query(Secret).filter(
-            Secret.game_id == game_id,
-            Secret.player_id == original_player_id
-        ).all()
-        
-        #original_desgracia_social = all(secret.revealed for secret in original_player_secrets)
-
-        # Verificar desgracia social para jugador objetivo
-        target_player_secrets = db.query(Secret).filter(
-            Secret.game_id == game_id,
-            Secret.player_id == target_player_id
-        ).all()
-        
-        #target_desgracia_social = all(secret.revealed for secret in target_player_secrets)
-
         # Descarta la carta de evento
         event_card = db.query(Card).filter(
             Card.card_id == event_card_id,
@@ -2372,25 +2375,9 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
             }
         }, str(game_id))
 
-        # Broadcast de desgracia social si cambió
-        """
-        await manager.broadcast({
-            "titulo": "desgracia_social_actualizada",
-            "datos": {
-                "game_id": game_id,
-                "players": [
-                    {
-                        "player_id": original_player_id,
-                        "desgracia_social": original_desgracia_social
-                    },
-                    {
-                        "player_id": target_player_id,
-                        "desgracia_social": target_desgracia_social
-                    }
-                ]
-            }
-        }, str(game_id))
-        """
+        # NUEVO: Broadcast de desgracia social para original y target
+        await _broadcast_social_disgrace(db, game_id, [original_player_id, target_player_id])
+
         # Limpiar evento activo
 
         return {
@@ -2401,8 +2388,6 @@ async def _apply_and_then_there_was_one_more(player_id: int, game_id: int, secre
             "secret_id": secret_id,
             "original_player_id": original_player_id,
             "target_player_id": target_player_id
-            #"original_desgracia_social": original_desgracia_social,
-            #"target_desgracia_social": target_desgracia_social
         }
 
     except HTTPException:
@@ -3621,3 +3606,50 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
             status_code=500, 
             detail=f"Error al elegir secreto: {str(e)}"
         )
+
+def _compute_social_disgrace(db, game_id: int, player_id: int) -> bool:
+    """
+    Devuelve True si el jugador tiene todos sus secretos revelados, False en caso contrario.
+    Si no tiene secretos, devuelve False.
+    """
+    secrets = db.query(Secret).filter(
+        Secret.game_id == game_id,
+        Secret.player_id == player_id
+    ).all()
+    if not secrets:
+        return False
+    return all(bool(s.revealed) for s in secrets)
+
+async def _broadcast_social_disgrace(db, game_id: int, player_ids: List[int]) -> None:
+    """
+    Recalcula, persiste en Player.social_disgrace y emite WS con el estado actualizado.
+    """
+    unique_ids = list({int(pid) for pid in player_ids if pid is not None})
+    if not unique_ids:
+        return
+
+    updates = []
+    for pid in unique_ids:
+        value = _compute_social_disgrace(db, game_id, pid)
+        player = db.query(Player).filter(
+            Player.game_id == game_id,
+            Player.player_id == pid
+        ).first()
+        if player:
+            player.social_disgrace = value  # persistir valor
+        updates.append({"player_id": pid, "desgracia_social": value})
+
+    # No hacemos commit fuerte aquí para no romper transacciones; un flush es suficiente
+    try:
+        db.flush()
+        db.commit()
+    except Exception:
+        pass
+
+    await manager.broadcast({
+        "titulo": "desgracia_social_actualizada",
+        "datos": {
+            "game_id": game_id,
+            "players_social_disgrace": updates
+        }
+    }, str(game_id))
