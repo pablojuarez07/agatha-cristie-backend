@@ -84,6 +84,16 @@ class CardSelectionService:
                 detail="La carta seleccionada no está disponible"
             )
 
+    
+        MURDERER = 13
+        ACCOMPLICE = 14
+
+        if selected_card.card_type in [MURDERER, ACCOMPLICE]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="No se puede seleccionar la carta de asesino o cómplice"
+            )
+        
         return selected_card
 
     async def select_card_from_available(
