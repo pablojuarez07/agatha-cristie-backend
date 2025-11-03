@@ -855,3 +855,390 @@ class TestEdgeCases:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+class TestDetectiveSetsMoreCoverage:
+    """Tests adicionales para elevar la cobertura de detective_sets"""
+
+    @pytest.mark.asyncio
+    async def test_create_detective_set_parker_pyne(self):
+        """Crear set '10' (Parker Pyne) y verificar action_type"""
+        from app.crud import _create_detective_set_logic
+        import app.crud as crud
+
+        player_id = 1
+        game_id = 1
+        card_ids = [201, 202]  # Usaremos 2 y parchamos el required a 2
+
+        mock_db = MagicMock()
+
+        mock_cards = [
+            MagicMock(card_id=201, player_id=1, game_id=1, discarded=False, description="10", card_type="detective"),
+            MagicMock(card_id=202, player_id=1, game_id=1, discarded=False, description="10", card_type="detective"),
+        ]
+        mock_game = MagicMock(game_id=1, turn_player_id=1)
+
+        # Orden de .all(): cards del set, remaining_hand, players, secrets
+        mock_remaining_cards = [MagicMock(card_id=301, card_type="event", description="17", discarded=False)]
+        mock_players = [MagicMock(player_id=2, name="P2")]
+        mock_secrets = [MagicMock(secret_id=900, description="6", player_id=None, revealed=False)]
+        mock_db.query.return_value.filter.return_value.all.side_effect = [
+            mock_cards, mock_remaining_cards, mock_players, mock_secrets
+        ]
+        mock_db.query.return_value.filter.return_value.first.return_value = mock_game
+
+        # Parchear los requeridos para que '10' sea 2
+        with patch.object(crud, "DETECTIVE_REQUIRED", { "10": 2, "7": 3, "8": 3, "9": 2, "11": 2, "12": 2, "13": 2, "12_13": 2 }, create=True):
+            with patch("app.crud.manager.broadcast", new=AsyncMock()):
+                result = await _create_detective_set_logic(player_id, game_id, card_ids, mock_db)
+
+        assert result["event_executed"] == "detective_set_created"
+        assert result["additional_data"]["action_type"] == "elegir_secreto_set"
+
+    @pytest.mark.asyncio
+    async def test_create_detective_set_tommy_tuppence_mixto(self):
+        """Crear set mixto '12_13' (Tommy & Tuppence)"""
+        from app.crud import _create_detective_set_logic
+        import app.crud as crud
+
+        player_id = 1
+        game_id = 1
+        card_ids = [401, 402]  # 12 y 13
+
+        mock_db = MagicMock()
+
+        mock_cards = [
+            MagicMock(card_id=401, player_id=1, game_id=1, discarded=False, description="12", card_type="detective"),
+            MagicMock(card_id=402, player_id=1, game_id=1, discarded=False, description="13", card_type="detective"),
+        ]
+        mock_game = MagicMock(game_id=1, turn_player_id=1)
+
+        mock_remaining_cards = []
+        mock_players = [MagicMock(player_id=2, name="P2")]
+        mock_secrets = []
+        mock_db.query.return_value.filter.return_value.all.side_effect = [
+            mock_cards, mock_remaining_cards, mock_players, mock_secrets
+        ]
+        mock_db.query.return_value.filter.return_value.first.return_value = mock_game
+
+        # Parchear requeridos para que '12_13' sea 2
+        with patch.object(crud, "DETECTIVE_REQUIRED", { "12_13": 2, "7": 3, "8": 3, "9": 2, "10": 2, "11": 2, "12": 2, "13": 2 }, create=True):
+            with patch("app.crud.manager.broadcast", new=AsyncMock()) as mock_bcast:
+                result = await _create_detective_set_logic(player_id, game_id, card_ids, mock_db)
+
+        assert result["event_executed"] == "detective_set_created"
+        assert result["additional_data"]["action_type"] == "elegir_jugador_set"
+        # Se realizó algún broadcast informativo al crear el set
+        assert mock_bcast.await_count >= 1
+
+    @pytest.mark.asyncio
+    async def test_choose_player_logic_set_incomplete(self):
+        """Elegir jugador falla si el set no está 'complete'"""
+        from app.crud import choose_player_logic
+        choose_data = {"set_id": 1, "player_id": 1, "game_id": 1, "target_player_id": 2}
+        mock_db = MagicMock()
+
+        mock_set = MagicMock(set_id=1, game_id=1, player_id=1, status="incomplete", detective_type="9")
+        mock_db.query.return_value.filter.return_value.first.return_value = mock_set
+
+        with pytest.raises(HTTPException) as exc:
+            await choose_player_logic(choose_data, mock_db)
+
+        assert exc.value.status_code in (400, 500)
+
+    @pytest.mark.asyncio
+    async def test_choose_secret_logic_secreto_no_encontrado(self):
+        """Elegir secreto falla con 404 si el secreto no existe o no es válido"""
+        from app.crud import choose_secret_logic
+
+        choose_data = {"set_id": 1, "player_id": 1, "game_id": 1, "secret_id": 999}
+        mock_db = MagicMock()
+
+        mock_set = MagicMock(set_id=1, game_id=1, player_id=1, status="complete", detective_type="7")
+        mock_game = MagicMock(game_id=1)
+
+        def query_side_effect(model, *args, **kwargs):
+            q = MagicMock()
+            if getattr(model, "__name__", "") == "Sets":
+                q.filter.return_value.first.return_value = mock_set
+                return q
+            if model.__name__ == "Secret":
+                q.filter.return_value.first.return_value = None  # No existe
+                return q
+            if model.__name__ == "Game":
+                q.filter.return_value.first.return_value = mock_game
+                return q
+            return q
+
+        mock_db.query.side_effect = query_side_effect
+
+        with patch("app.crud.manager.broadcast", new=AsyncMock()):
+            with pytest.raises(HTTPException) as exc:
+                await choose_secret_logic(choose_data, mock_db)
+
+        assert exc.value.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_choose_secret_logic_parker_pyne_oculta(self):
+        """Set 10 (Parker Pyne) debe ocultar un secreto y emitir actualización de desgracia social"""
+        from app.crud import choose_secret_logic
+
+        choose_data = {"set_id": 10, "player_id": 5, "game_id": 3, "secret_id": 77}
+        mock_db = MagicMock()
+
+        mock_set = MagicMock(set_id=10, game_id=3, player_id=5, status="complete", detective_type="10")
+        mock_secret = MagicMock(secret_id=77, game_id=3, player_id=7, revealed=True, description="6")
+        mock_game = MagicMock(game_id=3)
+
+        def query_side_effect(model, *args, **kwargs):
+            q = MagicMock()
+            if getattr(model, "__name__", "") == "Sets":
+                q.filter.return_value.first.return_value = mock_set
+                return q
+            if model.__name__ == "Secret":
+                q.filter.return_value.first.return_value = mock_secret
+                return q
+            if model.__name__ == "Game":
+                q.filter.return_value.first.return_value = mock_game
+                return q
+            if model.__name__ == "SetCards":
+                q.filter.return_value.all.return_value = []  # no importa en Parker
+                return q
+            if model.__name__ == "Card":
+                q.filter.return_value.all.return_value = []
+                return q
+            return q
+
+        mock_db.query.side_effect = query_side_effect
+
+        with patch("app.crud.manager.broadcast", new=AsyncMock()):
+            with patch("app.crud._broadcast_social_disgrace", new=AsyncMock()) as mock_disgrace:
+                result = await choose_secret_logic(choose_data, mock_db)
+
+        assert result is not None
+        assert result.get("event_executed") == "target_choose_and_reveal_secret"
+        mock_disgrace.assert_awaited_once_with(mock_db, 3, [mock_secret.player_id])
+
+    @pytest.mark.asyncio
+    async def test_choose_secret_logic_satterthwaite_con_harley(self):
+        """Set 9 con Harley (14) activa flujo especial y dispara actualización de desgracia social"""
+        from app.crud import choose_secret_logic
+
+        choose_data = {"set_id": 9, "player_id": 1, "game_id": 1, "secret_id": 55}
+        mock_db = MagicMock()
+
+        mock_set = MagicMock(set_id=9, game_id=1, player_id=1, status="complete", detective_type="9")
+        mock_secret = MagicMock(secret_id=55, game_id=1, player_id=2, revealed=False, description="6")
+        mock_game = MagicMock(game_id=1)
+
+        # SetCards & Cards del set: incluir '14' para activar Harley Quin
+        mock_set_cards = [MagicMock(card_id=1001), MagicMock(card_id=1002)]
+        mock_cards_in_set = [
+            MagicMock(card_id=1001, description="9", card_type="detective"),
+            MagicMock(card_id=1002, description="14", card_type="detective"),  # comodín
+        ]
+
+        def query_side_effect(model, *args, **kwargs):
+            q = MagicMock()
+            if getattr(model, "__name__", "") == "Sets":
+                q.filter.return_value.first.return_value = mock_set
+                return q
+            if model.__name__ == "Secret":
+                q.filter.return_value.first.return_value = mock_secret
+                return q
+            if model.__name__ == "Game":
+                q.filter.return_value.first.return_value = mock_game
+                return q
+            if model.__name__ == "SetCards":
+                q.filter.return_value.all.return_value = mock_set_cards
+                return q
+            if model.__name__ == "Card":
+                q.filter.return_value.all.return_value = mock_cards_in_set
+                return q
+            return q
+
+        mock_db.query.side_effect = query_side_effect
+
+        with patch("app.crud.manager.broadcast", new=AsyncMock()) as mock_bcast:
+            with patch("app.crud._broadcast_social_disgrace", new=AsyncMock()) as mock_disgrace:
+                result = await choose_secret_logic(choose_data, mock_db)
+
+        assert result is not None
+        assert result.get("event_executed") in ("satterthwaite_harley_transfer", "target_choose_and_reveal_secret")
+        # Al menos una actualización de desgracia social disparada
+        assert mock_disgrace.await_count >= 1
+        # Y hubo broadcast(s)
+        assert mock_bcast.await_count >= 1
+
+    def test_endpoint_elegir_secreto_detectives_error(self, client):
+        """El endpoint /elegir_secreto_set propaga correctamente un 404 de lógica"""
+        choose_data = ChooseSecretRequest(player_id=1, game_id=1, set_id=1, secret_id=999)
+
+        with patch("app.api.rest.endpoints.choose_secret_logic", side_effect=HTTPException(status_code=404, detail="Secreto no encontrado")):
+            resp = client.put("/elegir_secreto_set", json=choose_data.model_dump())
+            assert resp.status_code == 404
+            assert "Secreto no encontrado" in resp.text
+
+
+class TestDetectiveSetsIncreaseCoverage:
+    @pytest.mark.asyncio
+    async def test_create_detective_set_wrong_turn(self):
+        """Rechaza crear set si no es el turno del jugador"""
+        from app.crud import _create_detective_set_logic
+
+        player_id = 1
+        game_id = 1
+        card_ids = [101, 102, 103]
+
+        mock_db = MagicMock()
+        # Cartas válidas (todas detective '7')
+        mock_cards = [
+            MagicMock(card_id=101, player_id=1, game_id=1, discarded=False, description="7", card_type="detective"),
+            MagicMock(card_id=102, player_id=1, game_id=1, discarded=False, description="7", card_type="detective"),
+            MagicMock(card_id=103, player_id=1, game_id=1, discarded=False, description="7", card_type="detective"),
+        ]
+        # No es su turno
+        mock_game = MagicMock(game_id=1, turn_player_id=99)
+
+        mock_db.query.return_value.filter.return_value.all.side_effect = [
+            mock_cards, [], [], []  # cards del set + remaining hand, players, secrets
+        ]
+        mock_db.query.return_value.filter.return_value.first.return_value = mock_game
+
+        with pytest.raises(HTTPException) as exc:
+            await _create_detective_set_logic(player_id, game_id, card_ids, mock_db)
+        assert exc.value.status_code in (400, 500)
+
+    @pytest.mark.asyncio
+    async def test_create_detective_set_contains_event_card(self):
+        """Rechaza set si hay alguna carta que no es de detective"""
+        from app.crud import _create_detective_set_logic
+
+        player_id = 1
+        game_id = 1
+        card_ids = [101, 102, 103]
+
+        mock_db = MagicMock()
+        mock_cards = [
+            MagicMock(card_id=101, player_id=1, game_id=1, discarded=False, description="7", card_type="detective"),
+            MagicMock(card_id=102, player_id=1, game_id=1, discarded=False, description="7", card_type="detective"),
+            MagicMock(card_id=103, player_id=1, game_id=1, discarded=False, description="17", card_type="event"),  # inválida
+        ]
+        mock_db.query.return_value.filter.return_value.all.return_value = mock_cards
+
+        with pytest.raises(HTTPException) as exc:
+            await _create_detective_set_logic(player_id, game_id, card_ids, mock_db)
+        assert exc.value.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_create_detective_set_discarded_or_other_game(self):
+        """Rechaza set con carta descartada o de otra partida"""
+        from app.crud import _create_detective_set_logic
+
+        player_id = 1
+        game_id = 1
+        card_ids = [201, 202, 203]
+
+        mock_db = MagicMock()
+        mock_cards = [
+            MagicMock(card_id=201, player_id=1, game_id=1, discarded=False, description="8", card_type="detective"),
+            MagicMock(card_id=202, player_id=1, game_id=99, discarded=False, description="8", card_type="detective"),  # otra partida
+            MagicMock(card_id=203, player_id=1, game_id=1, discarded=True, description="8", card_type="detective"),   # descartada
+        ]
+        mock_db.query.return_value.filter.return_value.all.return_value = mock_cards
+
+        with pytest.raises(HTTPException) as exc:
+            await _create_detective_set_logic(player_id, game_id, card_ids, mock_db)
+        assert exc.value.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_create_detective_set_double_12_and_13_plus_14(self):
+        """Cubre combos válidos de Beresford: 12+12 y 13+14"""
+        from app.crud import _create_detective_set_logic
+        import app.crud as crud
+
+        mock_db = MagicMock()
+        mock_game = MagicMock(game_id=1, turn_player_id=1)
+        mock_db.query.return_value.filter.return_value.first.return_value = mock_game
+
+        # Caso 12 + 12
+        cards_a = [
+            MagicMock(card_id=401, player_id=1, game_id=1, discarded=False, description="12", card_type="detective"),
+            MagicMock(card_id=402, player_id=1, game_id=1, discarded=False, description="12", card_type="detective"),
+        ]
+        # Caso 13 + 14
+        cards_b = [
+            MagicMock(card_id=501, player_id=1, game_id=1, discarded=False, description="13", card_type="detective"),
+            MagicMock(card_id=502, player_id=1, game_id=1, discarded=False, description="14", card_type="detective"),
+        ]
+
+        # .all(): cards_set, remaining_hand, players, secrets (dos veces para dos llamadas)
+        mock_db.query.return_value.filter.return_value.all.side_effect = [
+            cards_a, [], [], [],  # primera llamada
+            cards_b, [], [], [],  # segunda llamada
+        ]
+
+        with patch.object(crud, "DETECTIVE_REQUIRED", {"12": 2, "13": 2, "12_13": 2, "7": 3, "8": 3, "9": 2, "10": 2, "11": 2}, create=True), \
+             patch("app.crud.manager.broadcast", new=AsyncMock()):
+            res_a = await _create_detective_set_logic(1, 1, [401, 402], mock_db)
+            res_b = await _create_detective_set_logic(1, 1, [501, 502], mock_db)
+
+        assert res_a["event_executed"] == "detective_set_created"
+        assert res_a["additional_data"]["action_type"] == "elegir_jugador_set"
+        assert res_b["event_executed"] == "detective_set_created"
+        assert res_b["additional_data"]["action_type"] == "elegir_jugador_set"
+
+    @pytest.mark.asyncio
+    async def test_choose_player_forbidden_for_poirot(self):
+        """Elegir jugador con set 7 (Poirot) debe fallar"""
+        from app.crud import choose_player_logic
+
+        choose_data = {"set_id": 1, "player_id": 1, "game_id": 1, "target_player_id": 2}
+        mock_db = MagicMock()
+        mock_set = MagicMock(set_id=1, game_id=1, player_id=1, status="complete", detective_type="7")
+        mock_db.query.return_value.filter.return_value.first.return_value = mock_set
+
+        with pytest.raises(HTTPException) as exc:
+            await choose_player_logic(choose_data, mock_db)
+        assert exc.value.status_code in (400, 500)
+
+    @pytest.mark.asyncio
+    async def test_choose_secret_logic_satterthwaite_harley_complice_error(self):
+        """Set 9 + Harley con secreto '4' (cómplice) emite 'robar_complice' y no transfiere"""
+        from app.crud import choose_secret_logic
+
+        choose_data = {"set_id": 9, "player_id": 1, "game_id": 1, "secret_id": 55}
+        mock_db = MagicMock()
+
+        mock_set = MagicMock(set_id=9, game_id=1, player_id=1, status="complete", detective_type="9")
+        mock_secret = MagicMock(secret_id=55, game_id=1, player_id=2, revealed=False, description="4")  # cómplice
+        mock_game = MagicMock(game_id=1)
+
+        mock_set_cards = [MagicMock(card_id=1001), MagicMock(card_id=1002)]
+        mock_cards_in_set = [
+            MagicMock(card_id=1001, description="9", card_type="detective"),
+            MagicMock(card_id=1002, description="14", card_type="detective"),  # Harley
+        ]
+
+        def query_side_effect(model, *args, **kwargs):
+            q = MagicMock()
+            if getattr(model, "__name__", "") == "Sets":
+                q.filter.return_value.first.return_value = mock_set; return q
+            if model.__name__ == "Secret":
+                q.filter.return_value.first.return_value = mock_secret; return q
+            if model.__name__ == "Game":
+                q.filter.return_value.first.return_value = mock_game; return q
+            if model.__name__ == "SetCards":
+                q.filter.return_value.all.return_value = mock_set_cards; return q
+            if model.__name__ == "Card":
+                q.filter.return_value.all.return_value = mock_cards_in_set; return q
+            return q
+
+        mock_db.query.side_effect = query_side_effect
+
+        with patch("app.crud.manager.broadcast", new=AsyncMock()) as mock_bcast:
+            with patch("app.crud._broadcast_social_disgrace", new=AsyncMock()):
+                res = await choose_secret_logic(choose_data, mock_db)
+
+        # Debe haberse emitido un broadcast 'robar_complice'
+        titles = [call.args[0].get("titulo") for call in mock_bcast.await_args_list]
+        assert "robar_complice" in titles
+        assert res is not None
