@@ -21,7 +21,7 @@ async def test_broadcast_social_disgrace_payload():
     assert channel == str(game_id)
     assert payload["titulo"] == "desgracia_social_actualizada"
 
-    players = payload["datos"]["players"]
+    players = payload["datos"]["players_social_disgrace"]
     d = {p["player_id"]: p["desgracia_social"] for p in players}
     assert d[1] is True
     assert d[2] is False

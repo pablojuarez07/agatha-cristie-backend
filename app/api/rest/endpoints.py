@@ -193,3 +193,20 @@ async def robar_draft(
         raise he
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error interno: {str(e)}")
+
+@router.delete("/abandonar_partida/{player_id}/{ws_id}", status_code=status.HTTP_200_OK)
+async def abandonar_partida(
+    player_id: int,
+    ws_id: str,
+    db: Annotated[Session, Depends(get_db)]
+):
+    """
+    Elimina al jugador del lobby si no es host y la partida no inició.
+    Si es host, elimina la partida completa (solo si no inició).
+    """
+    try:
+        return await abandon_game_logic(player_id, ws_id, db)
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error en abandonar_partida: {str(e)}")
