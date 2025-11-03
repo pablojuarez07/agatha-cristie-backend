@@ -4206,6 +4206,48 @@ def _compute_social_disgrace(db, game_id: int, player_id: int) -> bool:
         return False
     return all(bool(s.revealed) for s in secrets)
 
+async def _maybe_finish_by_social_disgrace(db, game_id: int) -> None:
+    """
+    Si todos los inocentes (no asesino ni cómplice) están en desgracia social,
+    marca la partida como finalizada y emite 'partida_termino' con razón 'desgracia_social'.
+    """
+    try:
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game or game.state == "finished":
+            return
+
+        murderer = db.query(Player).filter(
+            Player.game_id == game_id, Player.murderer.is_(True)
+        ).first()
+        accomplice = db.query(Player).filter(
+            Player.game_id == game_id, Player.accomplice.is_(True)
+        ).first()
+
+        players = db.query(Player).filter(Player.game_id == game_id).all()
+        innocents = [p for p in players if not p.murderer and not p.accomplice]
+        if not innocents:
+            return
+
+        if all(bool(p.social_disgrace) for p in innocents):
+            game.state = "finished"
+            db.commit()
+
+            end_payload = {
+                "titulo": "partida_termino",
+                "datos": {
+                    "game_id": game_id,
+                    "state": game.state,
+                    "reason": "desgracia_social",
+                    "message": "Todos los inocentes están en desgracia social",
+                    "winner_murderer": murderer.player_id if murderer else None,
+                    "winner_accomplice": accomplice.player_id if accomplice else None,
+                },
+            }
+            await manager.broadcast(jsonable_encoder(end_payload), str(game_id))
+    except Exception:
+        # No romper el flujo si algo falla aquí
+        pass
+
 
 async def _broadcast_social_disgrace(db, game_id: int, player_ids: List[int]) -> None:
     """
@@ -4241,3 +4283,5 @@ async def _broadcast_social_disgrace(db, game_id: int, player_ids: List[int]) ->
         },
         str(game_id),
     )
+
+    await _maybe_finish_by_social_disgrace(db, game_id)
