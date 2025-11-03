@@ -2110,7 +2110,7 @@ async def play_another_victim(player_id: int, game_id: int, card_id: int, db) ->
             "additional_data": {
                 "game_id": game_id,
                 "player_id": player_id,
-                "event_name": game.event_active,
+                "event_name": "another_victim",
                 "action_type": "choose_set",
                 "card_id": card_id,
             }
@@ -2132,7 +2132,7 @@ async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
         player_id = int(choose_data["player_id"])
         game_id = int(choose_data["game_id"])
         set_id = int(choose_data["set_id"])
-        event_type = choose_data.get("event_type", "Another Victim")
+        event_type = choose_data.get("event_type", "another_victim")
 
         # Mapeos locales para evitar repetición
         detective_names = {
@@ -2143,7 +2143,7 @@ async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
         choose_secret_codes = {"7", "8", "10"}
         choose_player_codes = {"9", "11", "12", "13", "12_13"}
         
-        if event_type == "Another Victim":
+        if event_type == "another_victim":
             # Validar que el set existe y es de otro jugador
             detective_set = db.query(Sets).filter(
                 Sets.set_id == set_id,
@@ -2332,7 +2332,8 @@ async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
                     owner_id = detective_set.player_id
                     secrets = db.query(Secret).filter(
                         Secret.game_id == game_id,
-                        Secret.player_id == owner_id
+                        Secret.player_id == owner_id,
+                        Secret.revealed.is_(False)
                     ).all()
                     next_ws = {
                         "titulo": "elegir_secreto_set",
