@@ -2,6 +2,7 @@ from enum import Enum
 from datetime import date
 from typing import List, Optional
 from pydantic import BaseModel
+from typing import Literal
 
 class GameStateBase(str, Enum):
     WAITING = "waiting"
@@ -189,6 +190,8 @@ class ChooseSetEventRequest(BaseModel):
     player_id: int
     game_id: int
     set_id: int  # ID del set a robar
+    event_type: Literal["Another Victim", "add_card_to_set"]
+    card_id: Optional[int] = None
     #card_id: int
     
 class ElegirSecretoEventRequest(BaseModel):
