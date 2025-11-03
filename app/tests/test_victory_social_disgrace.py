@@ -2,7 +2,7 @@ import pytest
 from unittest.mock import MagicMock, AsyncMock, patch
 from types import SimpleNamespace
 from app.models import Game, Player
-from app.crud import _broadcast_social_disgrace, _maybe_finish_by_social_disgrace
+from app.crud import _broadcast_social_disgrace, finish_by_social_disgrace
 
 
 @pytest.mark.asyncio
@@ -82,7 +82,7 @@ async def test_finish_game_when_all_innocents_disgraced():
     mock_db.query.side_effect = query_side_effect
 
     with patch("app.crud.manager.broadcast", new=AsyncMock()) as mock_broadcast:
-        await _maybe_finish_by_social_disgrace(mock_db, game_id)
+        await finish_by_social_disgrace(mock_db, game_id)
 
     # Debe terminar la partida
     assert game.state == "finished"
@@ -90,7 +90,7 @@ async def test_finish_game_when_all_innocents_disgraced():
     assert mock_broadcast.await_count == 1
     payload, channel = mock_broadcast.await_args.args
     assert channel == str(game_id)
-    assert payload["titulo"] == "partida_termino"
+    assert payload["titulo"] == "victoria_desgracia_social"
     assert payload["datos"]["game_id"] == game_id
     assert payload["datos"]["state"] == "finished"
     assert payload["datos"]["reason"] == "desgracia_social"
@@ -143,7 +143,7 @@ async def test_not_finish_game_if_any_innocent_not_disgraced():
     mock_db.query.side_effect = query_side_effect
 
     with patch("app.crud.manager.broadcast", new=AsyncMock()) as mock_broadcast:
-        await _maybe_finish_by_social_disgrace(mock_db, game_id)
+        await finish_by_social_disgrace(mock_db, game_id)
 
     # No debe terminar
     assert game.state == "in_progress"
@@ -196,12 +196,12 @@ async def test_finish_ignores_accomplice_disgrace_state():
     mock_db.query.side_effect = query_side_effect
 
     with patch("app.crud.manager.broadcast", new=AsyncMock()) as mock_broadcast:
-        await _maybe_finish_by_social_disgrace(mock_db, game_id)
+        await finish_by_social_disgrace(mock_db, game_id)
 
     # Debe finalizar aunque el cómplice no esté en desgracia
     assert game.state == "finished"
     payload, channel = mock_broadcast.await_args.args
-    assert payload["titulo"] == "partida_termino"
+    assert payload["titulo"] == "victoria_desgracia_social"
     assert payload["datos"]["reason"] == "desgracia_social"
     assert payload["datos"]["winner_murderer"] == murderer.player_id
     assert payload["datos"]["winner_accomplice"] == accomplice.player_id

@@ -4206,7 +4206,7 @@ def _compute_social_disgrace(db, game_id: int, player_id: int) -> bool:
         return False
     return all(bool(s.revealed) for s in secrets)
 
-async def _maybe_finish_by_social_disgrace(db, game_id: int) -> None:
+async def finish_by_social_disgrace(db, game_id: int) -> None:
     """
     Si todos los inocentes (no asesino ni cómplice) están en desgracia social,
     marca la partida como finalizada y emite 'partida_termino' con razón 'desgracia_social'.
@@ -4233,7 +4233,7 @@ async def _maybe_finish_by_social_disgrace(db, game_id: int) -> None:
             db.commit()
 
             end_payload = {
-                "titulo": "partida_termino",
+                "titulo": "victoria_desgracia_social",
                 "datos": {
                     "game_id": game_id,
                     "state": game.state,
@@ -4284,4 +4284,4 @@ async def _broadcast_social_disgrace(db, game_id: int, player_ids: List[int]) ->
         str(game_id),
     )
 
-    await _maybe_finish_by_social_disgrace(db, game_id)
+    await finish_by_social_disgrace(db, game_id)
