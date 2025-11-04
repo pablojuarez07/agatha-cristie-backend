@@ -5023,7 +5023,9 @@ async def revelar_asesino_logic(db: Session, game_id: int, manager: Any):
 
 def _compute_social_disgrace(db, game_id: int, player_id: int) -> bool:
     """
-    Devuelve True si el jugador tiene todos sus secretos revelados, False en caso contrario.
+    Devuelve True si:
+    - El jugador tiene revelado el secreto de 'complice' (description == "4"), o
+    - Tiene todos sus secretos revelados.
     Si no tiene secretos, devuelve False.
     """
     secrets = (
@@ -5033,6 +5035,10 @@ def _compute_social_disgrace(db, game_id: int, player_id: int) -> bool:
     )
     if not secrets:
         return False
+    
+    if any(getattr(s, "description", None) == "4" and bool(getattr(s, "revealed", False)) for s in secrets):
+        return True
+
     return all(bool(s.revealed) for s in secrets)
 
 async def finish_by_social_disgrace(db, game_id: int) -> None:
