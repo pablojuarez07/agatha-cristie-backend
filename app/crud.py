@@ -12,6 +12,7 @@ from app.player.services import PlayerService
 from app.schemas import *
 from datetime import date
 from app.game.card_selection import CardSelectionService
+from typing import List, Dict, Any
 import random
 
 HAND_SIZE = 5
@@ -27,6 +28,9 @@ DETECTIVE_REQUIRED = {
     "14": None,  # Harley Quin Wildcard (no set propio)
     "15": None,  # Ariadne Oliver (no set propio)
 }
+
+# Estado en memoria para la votación de "Point Your Suspicions"
+POINT_VOTE_STATE: Dict[int, Dict[str, Any]] = {}
 
 
 def get_all_games_logic(db) -> List[Dict]:
@@ -1927,6 +1931,10 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
     Determina qué acción tomar según la descripción de la carta.
     """
     try:
+        player_id = play_data["player_id"]
+        game_id = play_data["game_id"]
+        card_id = play_data["card_id"]
+
         # Verificar que la carta existe y pertenece al jugador
         card = (
             db.query(Card)
@@ -1966,6 +1974,7 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
             "22": play_and_then_there_was_one_more,
             "23": play_delay_murderer_escape,
             "24": play_early_train_to_paddington,
+            "25": play_point_your_suspicions
         }
 
         # Obtener el handler según la descripción
@@ -3413,6 +3422,62 @@ async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -
             detail=f"Error en Look Into Ashes: {str(e)}",
         )
 
+async def play_point_your_suspicions(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    """
+    Point Your Suspicions (desc '25'):
+    - Inicia votación: todos los jugadores votan a quién creen que es el asesino, vía /elegir_jugador_evento.
+    - Se cuentan votos; el más votado debe revelar un secreto a elección vía /elegir_secreto_evento.
+    - En empate, gana el elegido por quien jugó la carta.
+    """
+    try:
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+        # Bloquear la partida hasta finalizar el evento
+        game.event_active = "point_your_suspicions"
+        db.commit()
+
+        # Inicializar estado de votación
+        POINT_VOTE_STATE[game_id] = {
+            "initiator_id": player_id,
+            "event_card_id": card_id,
+            "votes": {},  # voter_id -> target_player_id
+        }
+
+        # Todos los jugadores de la partida (votan todos)
+        players = db.query(Player).filter(Player.game_id == game_id).all()
+        players_payload = [{"player_id": p.player_id, "name": p.name} for p in players]
+
+        # Enviar una invitación de voto por jugador (actor_player_id = el que debe votar)
+        # SeleccionarJugadorEvento abre solo cuando myPlayerID == actor_player_id
+        for p in players:
+            await manager.broadcast(
+                {
+                    "titulo": "elegir_jugador_evento",
+                    "datos": {
+                        "game_id": game_id,
+                        "event_name": "point_your_suspicions",
+                        "actor_player_id": p.player_id,  # para que vote "p"
+                        "event_card_id": card_id,
+                        "players": players_payload,  # opcional, UI ya tiene players
+                    },
+                },
+                str(game_id),
+            )
+
+        return {
+            "event_name": "point_your_suspicions",
+            "message": "Votación iniciada: todos deben elegir a quién creen que es el asesino",
+            "additional_data": {"voters": [p["player_id"] for p in players_payload]},
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500, detail=f"Error al iniciar Point Your Suspicions: {str(e)}"
+        )
 
 # Funciones auxiliares
 def create_secrets_for_game(game_id: int, db) -> None:
@@ -3981,6 +4046,7 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
             result = await _apply_and_then_there_was_one_more(
                 player_id, game_id, secret_id, target_player_id, event_card_id, db
             )
+            
         else:
             raise HTTPException(
                 status_code=404, detail=f"Evento no soportado: {event_name}"
