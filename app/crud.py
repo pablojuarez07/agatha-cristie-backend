@@ -1966,6 +1966,8 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
             "22": play_and_then_there_was_one_more,
             "23": play_delay_murderer_escape,
             "24": play_early_train_to_paddington,
+            "19": play_dead_card_folly,
+            "21": play_card_trade,
         }
 
         # Obtener el handler según la descripción
@@ -3412,7 +3414,154 @@ async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error en Look Into Ashes: {str(e)}",
         )
+        
+async def play_dead_card_folly(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    """
+    Dead Card Folly:
+    - El actor elige dirección (izquierda = turnos menores, derecha = turnos mayores).
+    - Luego cada jugador elige una carta y la envía al vecino según la dirección.
+    - El envío real lo hace enviar_carta_logic.
+    """
+    # Validar carta del actor
+    card = db.query(Card).filter(
+        Card.card_id == card_id,
+        Card.player_id == player_id,
+        Card.game_id == game_id,
+        Card.discarded.is_(False),
+        Card.card_type == "event",
+        Card.description == "19",
+    ).first()
+    if not card:
+        raise HTTPException(status_code=404, detail="Carta Dead Card Folly no encontrada")
 
+    game = db.query(Game).filter(Game.game_id == game_id).first()
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+    # Marcar evento activo
+    game.event_active = "dead_card_folly"
+    db.commit()
+
+    # Avisar al front que debe elegirse la dirección
+    await manager.broadcast({
+        "titulo": "elegir_direccion_evento",
+        "datos": {
+            "game_id": game_id,
+            "event_name": game.event_active,
+            "actor_player_id": player_id,
+            "event_card_id": card_id,
+            "directions": ["left", "right"]
+        }
+    }, str(game_id))
+
+    return {
+        "event_name": "dead_card_folly",
+        "message": "Elegir dirección para el intercambio (left/right)",
+        "additional_data": {
+            "event_card_id": card_id,
+            "directions": ["left", "right"]
+        }
+    }
+
+async def choose_direction_event_logic(choose_data: Dict, db) -> Dict:
+    """
+    Aplica la dirección para Dead Card Folly y anuncia los emparejamientos.
+    Body esperado: { "player_id", "game_id", "event_card_id", "direction": "left"|"right" }
+    """
+    player_id = int(choose_data["player_id"])
+    game_id = int(choose_data["game_id"])
+    event_card_id = int(choose_data["event_card_id"])
+    direction = choose_data.get("direction")
+    if direction not in ("left", "right"):
+        raise HTTPException(status_code=400, detail="Dirección inválida (left/right)")
+
+    game = db.query(Game).filter(Game.game_id == game_id).first()
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+    # Emparejar vecinos por orden de turno
+    order = get_turn_order(game_id, db)
+    
+    pairs = []  # [{"from_player_id": X, "to_player_id": Y}, ...]
+    n = len(order)
+    for i, pid in enumerate(order):
+        if direction == "left":
+            # izquierda = turnos menores => vecino anterior
+            to_idx = (i - 1) % n
+        else:
+            # derecha = turnos mayores => vecino siguiente
+            to_idx = (i + 1) % n
+        pairs.append({"from_player_id": pid, "to_player_id": order[to_idx]})
+
+    # Anunciar siguiente paso con manos por jugador
+    card_selection_service = CardSelectionService(db)
+    await card_selection_service.prepare_hand_selection_for_folly(
+        game_id=game_id,
+        pairs=pairs,
+        event_card_id=event_card_id,
+        direction=direction
+    )
+
+    return {
+        "message": "Dirección aplicada. Jugadores deben elegir carta para enviar",
+        "event_executed": "dead_card_folly",
+        "game_id": game_id,
+        "player_id": player_id,
+        "additional_data": {"pairs": pairs, "direction": direction}
+    }
+
+async def play_card_trade(player_id: int, game_id: int, card_id: int, db) -> Dict:
+    """
+    Card Trade:
+    - El actor elige un jugador objetivo (no puede ser él).
+    - Luego ambos eligen una carta y llaman enviar_carta para completar el intercambio.
+    """
+    # Validar carta del actor
+    card = db.query(Card).filter(
+        Card.card_id == card_id,
+        Card.player_id == player_id,
+        Card.game_id == game_id,
+        Card.discarded.is_(False),
+        Card.card_type == "event",
+        Card.description == "21",
+    ).first()
+    if not card:
+        raise HTTPException(status_code=404, detail="Carta Card Trade no encontrada")
+
+    game = db.query(Game).filter(Game.game_id == game_id).first()
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+    # Marcar evento activo
+    game.event_active = "card_trade"
+    db.commit()
+
+    # Reusar el flujo de elegir jugador
+    players = db.query(Player).filter(
+        Player.game_id == game_id,
+        Player.player_id != player_id
+    ).all()
+    players_payload = [{"player_id": p.player_id, "name": p.name} for p in players]
+
+    await manager.broadcast({
+        "titulo": "elegir_jugador_evento",
+        "datos": {
+            "game_id": game_id,
+            "event_name": game.event_active,
+            "actor_player_id": player_id,
+            "event_card_id": card_id,
+            "players": players_payload
+        }
+    }, str(game_id))
+
+    return {
+        "event_name": "card_trade",
+        "message": "Elige un jugador para intercambiar cartas",
+        "additional_data": {
+            "event_card_id": card_id,
+            "players": players_payload
+        }
+    }
 
 # Funciones auxiliares
 def create_secrets_for_game(game_id: int, db) -> None:
@@ -3820,10 +3969,22 @@ async def process_card_selection_logic(select_data: Dict, db) -> Dict:
     try:
         player_id = select_data["player_id"]
         game_id = select_data["game_id"]
-        event_card_id = select_data["event_card_id"]
+        event_card_id = select_data.get("event_card_id")
         selected_card_id = select_data["selected_card_id"]
         event_name = select_data.get("event_name", "card_selection")
         available_cards_data = select_data.get("available_cards", [])
+        to_player_id = select_data.get("to_player_id")
+        
+        # Selección de carta desde la mano para eventos de intercambio
+        if event_name in ("card_trade", "dead_card_folly"):
+            card_selection_service = CardSelectionService(db)
+            return await card_selection_service.select_card_for_trade_or_folly(
+                game_id=game_id,
+                player_id=player_id,
+                selected_card_id=selected_card_id,
+                event_name=event_name,
+                to_player_id=to_player_id,
+            )
 
         # Los available_cards ya vienen como diccionarios del frontend
         # Convertirlos a objetos CardBase para el servicio
@@ -3968,6 +4129,22 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
             )
             if ev:
                 event_card_id = ev.card_id
+        elif event_name == "card_trade":
+            # Buscar carta Card Trade en mano
+            ev = (
+                db.query(Card)
+                .filter(
+                    Card.game_id == game_id,
+                    Card.player_id == player_id,
+                    Card.discarded.is_(False),
+                    Card.card_type == "event",
+                    Card.description == "21",
+                )
+                .first()
+            )
+            if ev:
+                event_card_id = ev.card_id
+
 
         if event_name == "Cards off the table":
             result = await _apply_cards_off_the_table(
@@ -3981,6 +4158,25 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
             result = await _apply_and_then_there_was_one_more(
                 player_id, game_id, secret_id, target_player_id, event_card_id, db
             )
+        elif event_name in ("card_trade", "card_trade_choose_player"):
+            # Preparar selección de cartas para ambos jugadores
+            card_selection_service = CardSelectionService(db)
+            await card_selection_service.prepare_hand_selection_for_trade(
+                game_id=game_id,
+                actor_id=player_id,
+                target_id=target_player_id,
+                event_card_id=event_card_id or 0
+            )
+            result = {
+                "message": "Jugador objetivo seleccionado. Ambos deben elegir carta para enviar",
+                "event_executed": game.event_active,
+                "game_id": game_id,
+                "player_id": player_id,
+                "additional_data": {
+                    "target_player_id": target_player_id,
+                    "event_card_id": event_card_id
+                }
+            }
         else:
             raise HTTPException(
                 status_code=404, detail=f"Evento no soportado: {event_name}"
@@ -3995,6 +4191,173 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
             status_code=500,
             detail=f"Error al completar la selección de jugador: {str(e)}",
         )
+        
+async def enviar_carta_logic(send_data: Dict, db) -> Dict:
+    """
+    Enviar una carta de un jugador a otro.
+    - Si la carta es devious: no se agrega a la mano del receptor.
+    - Si no es devious: se transfiere la carta y se actualizan manos.
+    - Emite WS con estado actualizado.
+    """
+    try:
+        game_id = int(send_data["game_id"])
+        from_player_id = int(send_data["from_player_id"])
+        to_player_id = int(send_data["to_player_id"])
+        card_id = int(send_data["card_id"])
+        event_card_id = send_data.get("event_card_id")
+
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+        if from_player_id == to_player_id:
+            raise HTTPException(status_code=400, detail="No puedes enviarte una carta a ti mismo")
+
+        # Validar carta en mano del emisor
+        card = db.query(Card).filter(
+            Card.card_id == card_id,
+            Card.game_id == game_id,
+            Card.player_id == from_player_id,
+            Card.discarded.is_(False)
+        ).first()
+        if not card:
+            raise HTTPException(status_code=404, detail="Carta no válida para enviar")
+
+        is_devious = (card.card_type == "devious")
+
+        # Mover carta
+        if is_devious:
+            # Quitar del emisor y NO agregar al receptor
+            card.player_id = None
+            # Mantener no descartada; solo sale de la mano del emisor
+        else:
+            # Transferencia normal
+            card.player_id = to_player_id
+
+        db.commit()
+
+        # Descarta la carta de evento al final de la acción (solo para eventos de intercambio)
+        # Se ejecuta una única vez: si ya se descartó, no hace nada.
+        event_discarded = False
+        if game.event_active in ("card_trade", "dead_card_folly"):
+            event_desc = "21" if game.event_active == "card_trade" else "19"
+            event_card = None
+            # 1) si vino el id exacto, usarlo
+            if event_card_id:
+                event_card = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.card_id == int(event_card_id),
+                    Card.discarded.is_(False)
+                ).first()
+            # 2) si no vino o no está disponible, buscar en la mano del emisor
+            if not event_card:
+                event_card = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.player_id == from_player_id,
+                    Card.card_type == "event",
+                    Card.description == event_desc,
+                    Card.discarded.is_(False)
+                ).first()
+
+            if event_card:
+                actor_id = event_card.player_id  # dueño antes del descarte
+                await _discard_event_card(game_id, event_card.card_id, db)
+                # Mano restante del actor tras descartar el evento
+                actor_hand_cards = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.player_id == actor_id,
+                    Card.discarded.is_(False),
+                ).all()
+                actor_remaining_hand = [
+                    {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+                    for c in actor_hand_cards
+                ]
+                # Cartas descartadas (para payload consistente con otros eventos)
+                discarded_cards = (
+                    db.query(Card)
+                    .join(Deck, Card.card_id == Deck.card_id)
+                    .filter(
+                        Deck.game_id == game_id,
+                        Deck.discarded == True,
+                        Deck.position_discard.isnot(None),
+                    )
+                    .order_by(Deck.position_discard.asc())
+                    .all()
+                )
+                discarded_cards_serializable = [
+                    {
+                        "card_id": dc.card_id,
+                        "game_id": dc.game_id,
+                        "card_type": dc.card_type,
+                        "description": dc.description,
+                    }
+                    for dc in discarded_cards
+                ]
+
+                # Cerrar el evento activo
+                game.event_active = None
+                db.commit()
+
+                # WS: jugador_descarta (actor descarta la carta de evento)
+                await manager.broadcast(
+                    {
+                        "titulo": "jugador_descarta",
+                        "datos": {
+                            "player_id": actor_id,
+                            "game_id": game_id,
+                            "discarded_cards": discarded_cards_serializable,
+                            "remaining_hand": actor_remaining_hand,
+                        },
+                    },
+                    str(game_id),
+                )
+
+                event_discarded = True
+                
+        # Preparar manos actualizadas
+        from_hand = db.query(Card).filter(
+            Card.game_id == game_id,
+            Card.player_id == from_player_id,
+            Card.discarded.is_(False),
+        ).all()
+        to_hand = db.query(Card).filter(
+            Card.game_id == game_id,
+            Card.player_id == to_player_id,
+            Card.discarded.is_(False),
+        ).all()
+
+        from_hand_payload = [{"card_id": c.card_id, "card_type": c.card_type, "description": c.description} for c in from_hand]
+        to_hand_payload = [{"card_id": c.card_id, "card_type": c.card_type, "description": c.description} for c in to_hand]
+
+        # Broadcast del envío
+        titulo = "carta_devious_enviada" if is_devious else "carta_enviada"
+        await manager.broadcast({
+            "titulo": titulo,
+            "datos": {
+                "game_id": game_id,
+                "from_player_id": from_player_id,
+                "to_player_id": to_player_id,
+                "card_id": card_id,
+                "is_devious": is_devious,
+                "from_player_hand": from_hand_payload,
+                "to_player_hand": to_hand_payload
+            }
+        }, str(game_id))
+
+        return {
+            "game_id": game_id,
+            "from_player_id": from_player_id,
+            "to_player_id": to_player_id,
+            "card_id": card_id,
+            "is_devious": is_devious,
+            "from_player_hand": from_hand_payload,
+            "to_player_hand": to_hand_payload,
+            "event_discarded": event_discarded
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al enviar carta: {str(e)}")
 
 
 async def _discard_event_card(game_id: int, card_id: int, db) -> None:
