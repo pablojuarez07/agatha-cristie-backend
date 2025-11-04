@@ -1,4 +1,4 @@
-from fastapi import APIRouter, status, Depends
+from fastapi import APIRouter, status, Depends, Body
 from typing import List, Annotated
 from app import models
 from app.database import SessionLocal, engine, get_db
@@ -193,6 +193,22 @@ async def robar_draft(
         raise he
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error interno: {str(e)}")
+    
+@router.put("/elegir_direccion_evento")
+async def elegir_direccion_evento(payload: ElegirDireccionEventRequest, db=Depends(get_db)):
+    """
+    Elegir dirección para Dead Card Folly.
+    payload: { game_id, player_id, event_card_id, direction: "left"|"right" }
+    """
+    return await choose_direction_event_logic(payload.model_dump(), db)
+
+@router.put("/enviar_carta")
+async def enviar_carta(payload: EnviarCartaRequest, db=Depends(get_db)):
+    """
+    Enviar carta entre jugadores (eventos o devious).
+    payload: { game_id, from_player_id, to_player_id, card_id }
+    """
+    return await enviar_carta_logic(payload.model_dump(), db)
 
 @router.delete("/abandonar_partida/{player_id}/{ws_id}", status_code=status.HTTP_200_OK)
 async def abandonar_partida(
