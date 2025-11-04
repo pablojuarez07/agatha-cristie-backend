@@ -4240,6 +4240,115 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
                     "event_card_id": event_card_id
                 }
             }
+        elif event_name == "point_your_suspicions":
+            # Registrar voto
+            state = POINT_VOTE_STATE.get(game_id)
+            if not state:
+                raise HTTPException(status_code=400, detail="No hay votación activa")
+            # No permitir cambiar voto
+            if player_id in state["votes"]:
+                raise HTTPException(status_code=400, detail="El jugador ya votó")
+
+            state["votes"][player_id] = target_player_id
+
+            # Recalcular conteos y avisar por WS el estado de la votación
+            counts: Dict[int, int] = {}
+            for tgt in state["votes"].values():
+                counts[tgt] = counts.get(tgt, 0) + 1
+
+            await manager.broadcast(
+                {
+                    "titulo": "pys_voto_actualizado",
+                    "datos": {
+                        "game_id": game_id,
+                        "voter_id": player_id,
+                        "target_player_id": target_player_id,
+                        "counts": counts,
+                        "total_votes": len(state["votes"]),
+                    },
+                },
+                str(game_id),
+            )
+
+            # ¿Terminaron de votar todos?
+            total_players = db.query(Player).filter(Player.game_id == game_id).count()
+            if len(state["votes"]) < total_players:
+                return {
+                    "event_executed": "pys_vote_registered",
+                    "game_id": game_id,
+                    "player_id": player_id,
+                    "target_player_id": target_player_id,
+                }
+
+            # Finalizar: seleccionar ganador (empate => el elegido por el iniciador)
+            if not counts:
+                raise HTTPException(status_code=400, detail="Votación sin votos")
+
+            max_votes = max(counts.values())
+            candidates = [pid for pid, cnt in counts.items() if cnt == max_votes]
+
+            winner_id = candidates[0]
+            initiator_pick = state["votes"].get(state["initiator_id"])
+            if initiator_pick in candidates:
+                winner_id = initiator_pick
+
+            # Pasar a etapa de elegir secreto del ganador
+            game = db.query(Game).filter(Game.game_id == game_id).first()
+            game.event_active = "point_your_suspicions_choose_secret"
+            db.commit()
+
+            secrets = (
+                db.query(Secret)
+                .filter(
+                    Secret.game_id == game_id,
+                    Secret.player_id == winner_id,
+                    Secret.revealed.is_(False),
+                )
+                .all()
+            )
+            secrets_payload = [
+                {
+                    "secret_id": s.secret_id,
+                    "description": s.description,
+                    "player_id": s.player_id,
+                    "revealed": s.revealed,
+                }
+                for s in secrets
+            ]
+
+            # Broadcast: resultados + pedir al ganador que elija secreto
+            await manager.broadcast(
+                {
+                    "titulo": "pys_resultados",
+                    "datos": {
+                        "game_id": game_id,
+                        "counts": counts,
+                        "winner_player_id": winner_id,
+                    },
+                },
+                str(game_id),
+            )
+
+            await manager.broadcast(
+                {
+                    "titulo": "elegir_secreto_evento",
+                    "datos": {
+                        "game_id": game_id,
+                        "event_name": "point_your_suspicions_choose_secret",
+                        "actor_player_id": winner_id,
+                        "event_card_id": state["event_card_id"],
+                        "secrets": secrets_payload,
+                    },
+                },
+                str(game_id),
+            )
+
+            return {
+                "event_executed": "pys_voting_finished",
+                "game_id": game_id,
+                "winner_player_id": winner_id,
+                "counts": counts,
+            }
         else:
             raise HTTPException(
                 status_code=404, detail=f"Evento no soportado: {event_name}"
@@ -4715,6 +4824,72 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
         if not game:
             raise HTTPException(status_code=404, detail="Partida no encontrada")
 
+        event_name = game.event_active
+
+        if event_name == "point_your_suspicions_choose_secret":
+            # El ganador debe revelar un secreto propio no revelado
+            secret = (
+                db.query(Secret)
+                .filter(
+                    Secret.secret_id == secret_id,
+                    Secret.game_id == game_id,
+                    Secret.player_id == player_id,
+                    Secret.revealed == False,
+                )
+                .first()
+            )
+            if not secret:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Secreto no válido para revelar en Point Your Suspicions",
+                )
+
+            # Revelar y descartar la carta del evento original
+            secret.revealed = True
+
+            # Obtener y descartar la carta 25 (event_card_id viene del estado)
+            state = POINT_VOTE_STATE.get(game_id, {})
+            ev_id = state.get("event_card_id") or event_card_id
+            if ev_id:
+                try:
+                    await _discard_event_card(game_id, ev_id, db)
+                except Exception:
+                    pass
+
+            # Terminar evento
+            game.event_active = None
+            db.commit()
+
+            await manager.broadcast(
+                {
+                    "titulo": "revelar_secreto",
+                    "datos": {
+                        "message": "Secreto revelado por votación",
+                        "game_id": game_id,
+                        "target_player_id": secret.player_id,
+                        "secret_id": secret.secret_id,
+                        "secreto_revelado": secret.revealed,
+                    },
+                },
+                str(game_id),
+            )
+
+            # Actualizar desgracia social
+            await _broadcast_social_disgrace(db, game_id, [secret.player_id])
+
+            # Limpiar estado de la votación
+            if game_id in POINT_VOTE_STATE:
+                POINT_VOTE_STATE.pop(game_id, None)
+
+            return {
+                "message": "Point Your Suspicions completado",
+                "event_executed": "point_your_suspicions_reveal",
+                "game_id": game_id,
+                "player_id": player_id,
+                "secret_id": secret_id,
+            }
+
+        # Flujo para And Then There Was One More
         # Validar que el secreto existe y está revelado
         query = db.query(Secret).filter(
             Secret.secret_id == secret_id,
