@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from app.models import *
 from app.schemas import CardBase
-from app.api.websocket.endpoints import manager
+from app.api.websocket.manager import manager
 
 
 

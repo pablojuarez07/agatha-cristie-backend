@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 from app.models import *
 from fastapi.encoders import jsonable_encoder
 from fastapi import HTTPException, status
-from app.api.websocket.endpoints import manager
+from app.api.websocket.manager import manager
 from app.schemas import *
 from app.game.services import GameService
 from app.player.services import PlayerService
