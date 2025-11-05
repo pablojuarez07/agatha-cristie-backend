@@ -1,8 +1,5 @@
 from typing import Any
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect, Depends
-#from collections import defaultdict
-#from app.api.websocket.reconnect import reconnect_logic
-#from app.api.rest.endpoints import db_dependency
+from fastapi import WebSocket
 import uuid
 import json
 
@@ -58,7 +55,6 @@ class ConnectionManager:
                 except Exception:
                     pass
                 return
-        # Si no se encuentra, no explotamos.
         return
 
 

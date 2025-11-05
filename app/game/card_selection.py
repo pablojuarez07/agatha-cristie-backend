@@ -1,5 +1,3 @@
-# app/game/card_selection.py
-
 from typing import List, Dict, Optional
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session

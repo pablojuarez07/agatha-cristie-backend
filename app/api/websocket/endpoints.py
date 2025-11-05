@@ -1,20 +1,12 @@
 from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect, Depends
 from requests import Session
-#from collections import defaultdict
 from app.api.websocket.reconnect import reconnect_logic
 from app.api.websocket.manager import manager
-#from app.api.rest.endpoints import db_dependency
-from app.database import SessionLocal, engine, get_db
-#import uuid
-#import json
-
+from app.database import SessionLocal, get_db
 websocket_router = APIRouter()
 
 db_dependency = Annotated[Session, Depends(get_db)]
-
-
-
 
 # Endpoint WS
 @websocket_router.websocket("/ws/partidas")
