@@ -172,3 +172,78 @@ async def test_apply_and_then_triggers_disgrace_for_both():
     db_arg, gid, player_ids = mock_disgrace.await_args.args
     assert gid == game_id
     assert set(player_ids) == {9, target_player_id}
+
+
+@pytest.mark.asyncio
+async def test_compute_social_disgrace_true_if_complice_revealed():
+    from app.crud import _compute_social_disgrace
+
+    mock_db = MagicMock()
+    game_id = 1
+    player_id = 10
+
+    complice = MagicMock(spec=Secret)
+    complice.description = "4"; complice.revealed = True; complice.player_id = player_id
+    other = MagicMock(spec=Secret)
+    other.description = "6"; other.revealed = False; other.player_id = player_id
+
+    # db.query(Secret).filter(...).all() -> [complice, other]
+    q = MagicMock(); q.filter.return_value.all.return_value = [complice, other]
+    mock_db.query.side_effect = lambda model, *a, **k: q if model is Secret else MagicMock()
+
+    assert _compute_social_disgrace(mock_db, game_id, player_id) is True
+
+
+@pytest.mark.asyncio
+async def test_compute_social_disgrace_false_if_complice_hidden_and_not_all_revealed():
+    from app.crud import _compute_social_disgrace
+
+    mock_db = MagicMock()
+    game_id = 1
+    player_id = 10
+
+    complice = MagicMock(spec=Secret)
+    complice.description = "4"; complice.revealed = False; complice.player_id = player_id
+    other = MagicMock(spec=Secret)
+    other.description = "6"; other.revealed = False; other.player_id = player_id
+
+    q = MagicMock(); q.filter.return_value.all.return_value = [complice, other]
+    mock_db.query.side_effect = lambda model, *a, **k: q if model is Secret else MagicMock()
+
+    assert _compute_social_disgrace(mock_db, game_id, player_id) is False
+
+
+@pytest.mark.asyncio
+async def test_broadcast_sets_player_social_disgrace_when_complice_revealed():
+    from app.crud import _broadcast_social_disgrace
+
+    mock_db = MagicMock()
+    game_id = 2
+    player_id = 20
+
+    # Secrets: complice revelado
+    complice = MagicMock(spec=Secret); complice.description = "4"; complice.revealed = True; complice.player_id = player_id
+    q_secret = MagicMock(); q_secret.filter.return_value.all.return_value = [complice]
+
+    # Player a persistir
+    player = MagicMock(spec=Player); player.player_id = player_id; player.social_disgrace = False
+    q_player = MagicMock(); q_player.filter.return_value.first.return_value = player
+
+    def query_side_effect(model, *a, **k):
+        if model is Secret: return q_secret
+        if model is Player: return q_player
+        return MagicMock()
+
+    mock_db.query.side_effect = query_side_effect
+
+    with patch("app.crud.manager.broadcast", new=AsyncMock()) as mock_bcast:
+        await _broadcast_social_disgrace(mock_db, game_id, [player_id])
+
+    # Persistió True y lo emitió
+    assert player.social_disgrace is True
+    payload, channel = mock_bcast.await_args.args
+    assert channel == str(game_id)
+    assert payload["titulo"] == "desgracia_social_actualizada"
+    datos = payload["datos"]; players = datos.get("players_social_disgrace") or datos.get("players")
+    d = {p["player_id"]: p["desgracia_social"] for p in players}
+    assert d[player_id] is True
