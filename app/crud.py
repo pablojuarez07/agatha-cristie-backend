@@ -2369,7 +2369,7 @@ async def play_another_victim(player_id: int, game_id: int, card_id: int, db) ->
                 "event_name": game.event_active,
                 "actor_player_id": player_id,
                 "card_id": card_id,
-                "event_type": game.event_active,
+                "event_type": "another_victim",
                 "sets": sets_payload
             }
         }, str(game_id))
