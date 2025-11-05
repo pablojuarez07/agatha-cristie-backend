@@ -218,19 +218,17 @@ class NotSoFastPlayRequest(BaseModel):
     effect_type: Literal["event", "detective_set"]
 
     # Campos para effect_type == "event"
-    event_code: Optional[str] = None
     actor_player_id: Optional[int] = None
     event_card_id: Optional[int] = None
 
     # Campos para effect_type == "detective_set"
     set_id: Optional[int] = None
-    detective_type: Optional[str] = None  # p.ej. "7", "11", "12_13"
 
     @model_validator(mode="after")
     def _validate_conditional_fields(self):
         if self.effect_type == "event":
-            if not self.event_code or self.actor_player_id is None:
-                raise ValueError("Para effect_type='event' se requiere event_code y actor_player_id")
+            if self.actor_player_id is None:
+                raise ValueError("Para effect_type='event' se requiere actor_player_id")
         elif self.effect_type == "detective_set":
             if self.set_id is None:
                 raise ValueError("Para effect_type='detective_set' se requiere set_id")
@@ -241,8 +239,6 @@ class ConfirmEventEffectRequest(BaseModel):
     Confirmación de que no se jugará Not So Fast y se debe aplicar el efecto original.
     Solo para eventos.
     """
-    effect_type: Literal["event"] = "event"
     game_id: int
     player_id: int            # actor que jugó la carta de evento
-    event_code: str           # código/descripcion de la carta, p.ej. "17"
     event_card_id: int        # id de la carta de evento en mano del actor

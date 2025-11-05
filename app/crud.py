@@ -2040,23 +2040,31 @@ async def confirmar_evento_logic(body: Dict, db) -> Dict:
       - game_id, player_id (actor), event_code (str de la desc), event_card_id
     """
     try:
-        effect_type = body.get("effect_type")
         game_id = int(body["game_id"])
         player_id = int(body["player_id"])
+        event_card_id = int(body["event_card_id"])
 
         game = db.query(Game).filter(Game.game_id == game_id).first()
         if not game:
             raise HTTPException(status_code=404, detail="Partida no encontrada")
 
-        if effect_type != "event":
-            raise HTTPException(
-                status_code=400, detail=f"effect_type no soportado: {effect_type}"
+        # Validar que la carta sigue en mano y obtener el código del evento desde la carta
+        card = (
+            db.query(Card)
+            .filter(
+                Card.card_id == event_card_id,
+                Card.player_id == player_id,
+                Card.game_id == game_id,
+                Card.discarded.is_(False),
+                Card.card_type == "event",
             )
+            .first()
+        )
+        if not card:
+            raise HTTPException(status_code=404, detail="Carta de evento no válida")
+        event_code = str(card.description)
 
-        event_code = str(body.get("event_code"))
-        event_card_id = int(body.get("event_card_id"))
-        
-        # Validar estado pendiente (si existe)
+        # Si hay un pending_event, validar que coincida (sin deadlines en backend)
         active = game.event_active or ""
         if active.startswith("pending_event:"):
             try:
@@ -2066,26 +2074,10 @@ async def confirmar_evento_logic(body: Dict, db) -> Dict:
                 active_code = parts[1]
             except Exception:
                 raise HTTPException(status_code=409, detail="Estado de evento pendiente inválido")
-
             if active_code != event_code:
                 raise HTTPException(status_code=409, detail="El evento pendiente no coincide")
 
-
-        # Validar carta sigue en mano y no descartada
-        card = (
-            db.query(Card)
-            .filter(
-                Card.card_id == event_card_id,
-                Card.player_id == player_id,
-                Card.game_id == game_id,
-                Card.discarded.is_(False),
-            )
-            .first()
-        )
-        if not card or str(card.description) != event_code:
-            raise HTTPException(status_code=404, detail="Carta de evento no válida")
-
-        # Mapear handlers igual que play_event_logic
+        # Mapear handlers y ejecutar
         event_handlers = {
             "17": play_cards_off_the_table,
             "18": play_another_victim,
@@ -2096,26 +2088,23 @@ async def confirmar_evento_logic(body: Dict, db) -> Dict:
         }
         handler = event_handlers.get(event_code)
         if not handler:
-            raise HTTPException(
-                status_code=404, detail=f"Evento no encontrado para código {event_code}"
-            )
+            raise HTTPException(status_code=404, detail=f"Evento no encontrado para código {event_code}")
 
-        # Limpiar bandera de confirmación; el handler puede establecer event_active
+        # Limpiar estado pendiente (si hubiera) y avisar confirmación
         game.event_active = None
         db.commit()
 
-        result = await handler(player_id, game_id, event_card_id, db)
-
         await manager.broadcast(
-        {
-            "titulo": "evento_confirmado",
-            "datos": {
-                "game_id": game_id,
+            {
+                "titulo": "evento_confirmado",
+                "datos": {
+                    "game_id": game_id,
+                },
             },
-        },
-        str(game_id),
-    )
-        
+            str(game_id),
+        )
+
+        result = await handler(player_id, game_id, event_card_id, db)
         return {
             "message": result.get("message", "Evento ejecutado"),
             "event_executed": result.get("event_name", handler.__name__),
@@ -2123,14 +2112,12 @@ async def confirmar_evento_logic(body: Dict, db) -> Dict:
             "player_id": player_id,
             "additional_data": result.get("additional_data", {}),
         }
-
     except HTTPException:
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(
-            status_code=500, detail=f"Error al confirmar evento: {str(e)}"
-        )
+        raise HTTPException(status_code=500, detail=f"Error al confirmar evento: {str(e)}")
+
 
 async def play_not_so_fast_logic(body: Dict, db) -> Dict:
     """
@@ -2162,9 +2149,9 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             .first()
         )
         if not nsf_card:
-            raise HTTPException(status_code=400, detail="No posees Not So Fast")
+            raise HTTPException(status_code=400, detail="No tienes una carta Not So Fast disponible")
 
-        # Calcular siguiente posición de descarte
+        # Descartar la NSF del cancelador
         max_pos = (
             db.query(Deck.position_discard)
             .filter(Deck.game_id == game_id)
@@ -2173,9 +2160,8 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
         )
         next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
 
-        # Descartar NSF
-        nsf_card.discarded = True
         nsf_card.player_id = None
+        nsf_card.discarded = True
         nsf_deck = (
             db.query(Deck)
             .filter(Deck.game_id == game_id, Deck.card_id == nsf_card.card_id)
@@ -2203,26 +2189,20 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             )
         next_pos += 1
 
-        cancel_payload: Dict[str, Any] = {"game_id": game_id, "canceler_player_id": player_id}
-
         if effect_type == "event":
             actor_player_id = int(body["actor_player_id"])
-            event_code = str(body.get("event_code"))
             event_card_id = body.get("event_card_id")
-            
+
             # Debe existir un pending_event compatible (sin deadline)
             active = game.event_active or ""
             if not active.startswith("pending_event:"):
                 raise HTTPException(status_code=409, detail="No hay un evento pendiente para cancelar")
             try:
-                active_code = active.split(":")[1]
+                active_code = active.split(":")[1]  # código del evento pendiente (ej. "23")
             except Exception:
                 raise HTTPException(status_code=409, detail="Estado de evento pendiente inválido")
-            if active_code != event_code:
-                raise HTTPException(status_code=409, detail="El evento pendiente no coincide")
 
-
-            # Opcional: descartar la carta de evento del actor (ya que fue jugada)
+            # Descartar carta de evento del actor (por id si viene, o por código)
             ev = None
             if event_card_id is not None:
                 ev = (
@@ -2230,7 +2210,9 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
                     .filter(
                         Card.card_id == int(event_card_id),
                         Card.game_id == game_id,
+                        Card.player_id == actor_player_id,
                         Card.discarded.is_(False),
+                        Card.card_type == "event",
                     )
                     .first()
                 )
@@ -2242,27 +2224,26 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
                         Card.player_id == actor_player_id,
                         Card.discarded.is_(False),
                         Card.card_type == "event",
-                        Card.description == event_code,
+                        Card.description == active_code,
                     )
                     .first()
                 )
-
             if ev:
-                ev.discarded = True
                 ev.player_id = None
-                ev_row = (
+                ev.discarded = True
+                deck_row = (
                     db.query(Deck)
                     .filter(Deck.game_id == game_id, Deck.card_id == ev.card_id)
                     .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
                     .first()
                 )
-                if ev_row:
-                    ev_row.position_regular = None
-                    ev_row.position_draft = None
-                    ev_row.draft = False
-                    ev_row.taken = False
-                    ev_row.discarded = True
-                    ev_row.position_discard = next_pos
+                if deck_row:
+                    deck_row.position_regular = None
+                    deck_row.position_draft = None
+                    deck_row.draft = False
+                    deck_row.taken = False
+                    deck_row.discarded = True
+                    deck_row.position_discard = next_pos
                 else:
                     db.add(
                         Deck(
@@ -2281,14 +2262,9 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             game.event_active = None
             db.commit()
 
+            # Único WS minimalista
             await manager.broadcast(
-                {
-                    "titulo": "not_so_fast_jugada",
-                    "datos": {
-                        "game_id": game_id,
-                        "player_id": player_id
-                    },
-                },
+                {"titulo": "not_so_fast_jugada", "datos": {"game_id": game_id, "player_id": player_id}},
                 str(game_id),
             )
 
@@ -2297,11 +2273,7 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
                 "event_executed": "not_so_fast",
                 "game_id": game_id,
                 "player_id": player_id,
-                "additional_data": {
-                    "effect_type": "event",
-                    "event_code": event_code,
-                    "actor_player_id": actor_player_id,
-                },
+                "additional_data": {"effect_type": "event", "event_code": active_code, "actor_player_id": actor_player_id},
             }
 
         elif effect_type == "detective_set":
@@ -2318,7 +2290,7 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             if detective_set.player_id == player_id:
                 raise HTTPException(status_code=400, detail="No puedes cancelar tu propio set")
 
-            detective_code = str(body.get("detective_type") or detective_set.detective_type)
+            detective_code = str(detective_set.detective_type)
 
             # Validar que el set esté en resolución (recién creado)
             detective_names = {
@@ -2337,7 +2309,7 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             if detective_set.status != "complete" or game_row.event_active != expected_active:
                 raise HTTPException(
                     status_code=409,
-                    detail="Solo puedes cancelar un set recién jugado y aún en resolución"
+                    detail="Solo puedes cancelar un set recién jugado y aún en resolución",
                 )
 
             # No cancelable: set conjunto 12_13
@@ -2421,14 +2393,9 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             game_row.event_active = None
             db.commit()
 
+            # Único WS minimalista
             await manager.broadcast(
-                {
-                    "titulo": "not_so_fast_jugada",
-                    "datos": {
-                        "game_id": game_id,
-                        "player_id": player_id
-                    },
-                },
+                {"titulo": "not_so_fast_jugada", "datos": {"game_id": game_id, "player_id": player_id}},
                 str(game_id),
             )
 
@@ -2443,9 +2410,9 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
                     "detective_type": detective_code,
                 },
             }
-        else:
-            raise HTTPException(status_code=400, detail=f"effect_type no soportado: {effect_type}")
 
+        else:
+            raise HTTPException(status_code=400, detail="effect_type inválido")
     except HTTPException:
         raise
     except Exception as e:
