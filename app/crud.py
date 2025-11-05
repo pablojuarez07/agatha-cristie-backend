@@ -38,6 +38,7 @@ TURN_TIMER_SECONDS = 60
 TURN_TIMERS: Dict[int, Dict[str, Any]] = {}
 TURN_EPOCH: Dict[int, int] = {}
 TURN_LOCKS: Dict[int, asyncio.Lock] = {}
+EVENT_REMAINING_AT_START: Dict[int, int] = {}
 
 
 def get_all_games_logic(db) -> List[Dict]:
@@ -5181,19 +5182,22 @@ async def _start_turn_timer(game_id: int, db) -> None:
 
 async def _run_turn_timer(game_id: int, db, epoch: int) -> None:
     """
-    Corre el temporizador del turno:
-    - Emite 'timer_update' con remaining_seconds y estado de event_active.
-    - Si hay evento activo, PAUSA el contador hasta que finalice.
-    - Al expirar: si no hay evento activo => pasa el turno; si lo hay => espera a que finalice y pasa.
-    - Se corta si cambia el turno, si la partida termina, o si no está en progreso.
+    Temporizador de turno (delta-based):
+    - Arranca con TURN_TIMER_SECONDS.
+    - PAUSA inmediatamente si hay event_active y REANUDA con los segundos restantes al terminar.
+    - Solo pasa de turno cuando remaining llega a 0 y NO hay evento activo.
+    - Usa epoch + lock + lecturas frescas (SessionLocal) para evitar carreras y caché ORM.
     """
-    # Helper para leer columnas frescas con una Session nueva (sin identity map)
+    from app.database import SessionLocal
+    import asyncio
+
     def _get_state_cols():
+        # Devuelve (turn_player_id, state, event_active) con sesión nueva (sin identity map)
         with SessionLocal() as s:
             row = (
                 s.query(Game.turn_player_id, Game.state, Game.event_active)
-                 .filter(Game.game_id == game_id)
-                 .first()
+                .filter(Game.game_id == game_id)
+                .first()
             )
             return row
 
@@ -5206,21 +5210,20 @@ async def _run_turn_timer(game_id: int, db, epoch: int) -> None:
             return
 
         loop = asyncio.get_running_loop()
-        end_at = loop.time() + TURN_TIMER_SECONDS
+        # Estado del timer
+        remaining = float(TURN_TIMER_SECONDS)
+        paused = bool(ev0)
+        last_tick = loop.time()
         last_reported = None
 
-        # Estado de pausa (cuando hay evento activo)
-        paused = bool(ev0)
-        paused_remaining = TURN_TIMER_SECONDS if paused else None
-
-        # Primer envío
+        # Primer broadcast
         await manager.broadcast(
             {
                 "titulo": "timer_update",
                 "datos": {
                     "game_id": game_id,
                     "current_turn_player_id": turn_player_id,
-                    "remaining_seconds": TURN_TIMER_SECONDS,
+                    "remaining_seconds": int(remaining),
                     "event_active": ev0,
                     "waiting_event": bool(ev0),
                 },
@@ -5229,7 +5232,7 @@ async def _run_turn_timer(game_id: int, db, epoch: int) -> None:
         )
 
         while True:
-            # Invalidación por epoch nuevo
+            # Invalidación por epoch
             if TURN_EPOCH.get(game_id) != epoch:
                 break
 
@@ -5240,36 +5243,42 @@ async def _run_turn_timer(game_id: int, db, epoch: int) -> None:
             if state != "in_progress":
                 break
             if cur_turn != turn_player_id:
-                # Cambió el turno
+                # Cambió el turno (otro lado lo pasó)
                 break
 
             now = loop.time()
-            remaining_live = max(0, int(end_at - now))
 
-            # Pausar/reanudar en función de event_active
+            # Toggle pausa según event_active
             if event_active and not paused:
                 paused = True
-                paused_remaining = remaining_live
-                last_reported = None  # forzar broadcast con waiting_event
+                # No consumir tiempo durante la pausa
+                last_tick = now
             elif not event_active and paused:
                 paused = False
-                # Reanudar el conteo con los segundos que quedaban
-                end_at = loop.time() + (paused_remaining or 0)
-                last_reported = None  # forzar broadcast
-                paused_remaining = None
+                # Reanudar: reiniciar baseline para delta
+                last_tick = now
 
-            # Calcular remaining a reportar (pausado => fijo)
-            remaining = paused_remaining if paused else remaining_live
+            # Consumir tiempo solo si no está en pausa
+            if not paused:
+                delta = now - last_tick
+                if delta > 0:
+                    remaining = max(0.0, remaining - delta)
+                    last_tick = now
+            else:
+                # En pausa, descartamos tiempo transcurrido
+                last_tick = now
 
-            if remaining != last_reported:
-                last_reported = remaining
+            rem_int = int(remaining)
+
+            if rem_int != last_reported:
+                last_reported = rem_int
                 await manager.broadcast(
                     {
                         "titulo": "timer_update",
                         "datos": {
                             "game_id": game_id,
                             "current_turn_player_id": turn_player_id,
-                            "remaining_seconds": remaining,
+                            "remaining_seconds": rem_int,
                             "event_active": event_active,
                             "waiting_event": bool(event_active),
                         },
@@ -5277,20 +5286,19 @@ async def _run_turn_timer(game_id: int, db, epoch: int) -> None:
                     str(game_id),
                 )
 
-            if not paused and remaining == 0:
-                # Releer justo antes de decidir (evita carrera)
+            # Llegó a 0 y no está en pausa: intentar pasar turno
+            if not paused and rem_int <= 0:
+                # Releer justo antes (evita carrera: si apareció evento, no pasar)
                 row_now = _get_state_cols()
                 if not row_now:
                     break
-                cur_turn_now, state_now, event_now = row_now
-                if state_now != "in_progress" or cur_turn_now != turn_player_id:
+                cur_now, st_now, ev_now = row_now
+                if st_now != "in_progress" or cur_now != turn_player_id:
                     break
-
-                if event_now:
-                    # El evento se activó al llegar a 0: entrar en pausa y continuar el loop
+                if ev_now:
+                    # Evento apareció justo al expirar: pausar y continuar
                     paused = True
-                    paused_remaining = 0
-                    last_reported = None
+                    last_tick = loop.time()
                     await manager.broadcast(
                         {
                             "titulo": "timer_update",
@@ -5298,7 +5306,7 @@ async def _run_turn_timer(game_id: int, db, epoch: int) -> None:
                                 "game_id": game_id,
                                 "current_turn_player_id": turn_player_id,
                                 "remaining_seconds": 0,
-                                "event_active": event_now,
+                                "event_active": ev_now,
                                 "waiting_event": True,
                             },
                         },
@@ -5307,21 +5315,18 @@ async def _run_turn_timer(game_id: int, db, epoch: int) -> None:
                     await asyncio.sleep(0.5)
                     continue
 
-                # Pasar el turno automáticamente (validación dentro de lock y re-chequeo)
+                # Pasar turno (serializado y revalidado)
                 try:
                     async with _get_turn_lock(game_id):
                         if TURN_EPOCH.get(game_id) != epoch:
                             break
-                        row3 = _get_state_cols()
-                        if not row3:
-                            break
-                        cur3, st3, ev3 = row3
-                        if st3 != "in_progress" or cur3 != turn_player_id or ev3:
-                            # Apareció evento o cambió algo: volver al loop
+                        cur3, st3, ev3 = _get_state_cols()
+                        if not cur3 or st3 != "in_progress" or cur3 != turn_player_id or ev3:
+                            # Cambió algo o apareció evento: volver al loop
                             await asyncio.sleep(0.25)
                             continue
 
-                        # Invalidar timers viejos y cancelar el actual
+                        # Invalidar timers viejos y cancelar actual
                         TURN_EPOCH[game_id] = TURN_EPOCH.get(game_id, 0) + 1
                         prev = TURN_TIMERS.get(game_id, {}).get("task")
                         if prev and not prev.done():
