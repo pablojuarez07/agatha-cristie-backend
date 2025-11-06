@@ -14,6 +14,8 @@ from datetime import date
 from app.game.card_selection import CardSelectionService
 from typing import List, Dict, Any
 from app.database import SessionLocal
+from app.game.ws_error_manager import ws_error_handler
+
 import random
 import asyncio
 
@@ -40,7 +42,7 @@ TURN_EPOCH: Dict[int, int] = {}
 TURN_LOCKS: Dict[int, asyncio.Lock] = {}
 EVENT_REMAINING_AT_START: Dict[int, int] = {}
 
-
+@ws_error_handler
 def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
     try:
@@ -69,6 +71,7 @@ def get_all_games_logic(db) -> List[Dict]:
         db.close()
 
 
+@ws_error_handler
 def get_game_started_logic(game_id: int, db) -> Dict:
     """Obtener información detallada de una partida iniciada"""
     try:
@@ -218,6 +221,7 @@ def get_game_started_logic(game_id: int, db) -> Dict:
         )
 
 
+@ws_error_handler
 def get_lobby_logic(game_id: int, db) -> Dict:
     """Obtener información del lobby de una partida"""
     try:
@@ -263,6 +267,7 @@ def get_lobby_logic(game_id: int, db) -> Dict:
         )
 
 
+@ws_error_handler
 async def create_game_logic(game, player, ws_id, db) -> Dict:
     """Crear una nueva partida"""
     try:
@@ -337,6 +342,7 @@ async def create_game_logic(game, player, ws_id, db) -> Dict:
         )
 
 
+@ws_error_handler
 async def join_game_logic(game_id, player, ws_id, db) -> Dict:
     """Unirse a una partida existente"""
     try:
@@ -414,6 +420,7 @@ async def join_game_logic(game_id, player, ws_id, db) -> Dict:
         )
 
 
+@ws_error_handler
 async def init_game_logic(game_id: int, db) -> Dict:
     """Iniciar una partida existente"""
     try:
@@ -578,6 +585,7 @@ async def init_game_logic(game_id: int, db) -> Dict:
         )
 
 
+@ws_error_handler
 async def abandon_game_logic(player_id: int, ws_id: str, db) -> Dict:
     """
     Abandona una partida que no está iniciada:
@@ -694,6 +702,7 @@ async def abandon_game_logic(player_id: int, ws_id: str, db) -> Dict:
         )
 
 
+@ws_error_handler
 def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
     """Obtener las cartas en la mano de un jugador"""
     try:
@@ -753,6 +762,7 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
         )
 
 
+@ws_error_handler
 async def discard_cards_logic(discard_data: Dict, db) -> Dict:
     """Descartar cartas de la mano de un jugador y registrar el descarte en Deck"""
     try:
@@ -979,6 +989,7 @@ def _get_turn_lock(game_id: int) -> asyncio.Lock:
         TURN_LOCKS[game_id] = lock
     return lock
 
+@ws_error_handler
 async def next_turn_logic(game_id: int, db) -> Dict:
     """Pasa el turno al siguiente jugador según TURN_ORDER y devuelve el nuevo jugador con el turno"""
     # Obtener el juego
@@ -1033,6 +1044,7 @@ async def next_turn_logic(game_id: int, db) -> Dict:
         return {"game_id": game_id, "new_turn_player_id": next_player_id}
 
 
+@ws_error_handler
 async def robar_logic(game_id: str, player_id: str, db) -> dict:
     """Robar carta(s) desde el mazo persistido en Deck"""
     try:
@@ -1179,6 +1191,7 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
         raise HTTPException(status_code=500, detail=f"Error al robar cartas: {str(e)}")
 
 
+@ws_error_handler
 async def choose_player_logic(choose_data: Dict, db) -> Dict:
     """Completar acción de set eligiendo jugador objetivo"""
     try:
@@ -1265,6 +1278,7 @@ async def choose_player_logic(choose_data: Dict, db) -> Dict:
         )
 
 
+@ws_error_handler
 async def choose_secret_logic(choose_data: Dict, db) -> Dict:
     try:
         set_id = choose_data["set_id"]
@@ -1590,6 +1604,7 @@ async def choose_set_logic(choose_data: Dict, db) -> Dict:
 
 
 # gestor de gestores
+@ws_error_handler
 async def play_card_logic(play_data: Dict, db) -> Dict:
     """
     Gestor de eventos para jugar cartas.
@@ -1720,6 +1735,7 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
 # gestor de detectives
 
 
+@ws_error_handler
 async def _create_detective_set_logic(
     player_id: int, game_id: int, card_ids: List[int], db
 ) -> Dict:
@@ -1962,6 +1978,7 @@ async def _execute_detective_action(detective_set: Sets, cards: List[Card], play
 # gestor de eventos
 
 
+@ws_error_handler
 async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Dict:
     """
     Gestor de eventos para jugar cartas.
@@ -2046,6 +2063,7 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
 # FUNCIONES PARA CADA EVENTO
 
 
+@ws_error_handler
 async def play_delay_murderer_escape(
     player_id: int, game_id: int, card_id: int, db
 ) -> Dict:
@@ -2268,6 +2286,7 @@ async def play_delay_murderer_escape(
         )
 
 
+@ws_error_handler
 async def play_another_victim(player_id: int, game_id: int, card_id: int, db) -> Dict:
     """
     Another Victim: Roba un set completo de otro jugador y ejecuta su efecto
@@ -2431,6 +2450,7 @@ async def play_another_victim(player_id: int, game_id: int, card_id: int, db) ->
         )
 
 
+@ws_error_handler
 async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
     """
     Procesa la elección de set para Another Victim y para agregar carta a set
@@ -2747,6 +2767,7 @@ async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
         raise HTTPException(status_code=500, detail=f"Error al elegir set: {str(e)}")
 
 
+@ws_error_handler
 async def play_and_then_there_was_one_more(
     player_id: int, game_id: int, card_id: int, db
 ) -> Dict:
@@ -2819,6 +2840,7 @@ async def play_and_then_there_was_one_more(
         )
 
 
+@ws_error_handler
 async def _apply_and_then_there_was_one_more(
     player_id: int,
     game_id: int,
@@ -2992,6 +3014,7 @@ async def _apply_and_then_there_was_one_more(
         )
 
 
+@ws_error_handler
 async def play_early_train_to_paddington(
     player_id: int, game_id: int, card_id: int, db
 ) -> Dict:
@@ -3154,6 +3177,7 @@ async def play_early_train_to_paddington(
         )
 
 
+@ws_error_handler
 async def play_cards_off_the_table(
     player_id: int, game_id: int, card_id: int, db
 ) -> Dict:
@@ -3198,6 +3222,7 @@ async def play_cards_off_the_table(
     }
 
 
+@ws_error_handler
 async def _apply_cards_off_the_table(
     player_id: int, game_id: int, target_player_id: int, event_card_id: int | None, db
 ) -> Dict:
@@ -3412,6 +3437,7 @@ async def _apply_cards_off_the_table(
     }
 
 
+@ws_error_handler
 async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -> Dict:
     """
     Look Into Ashes: Muestra las primeras 5 cartas del mazo de descarte
@@ -3458,6 +3484,7 @@ async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -
             detail=f"Error en Look Into Ashes: {str(e)}",
         )
         
+@ws_error_handler
 async def play_dead_card_folly(player_id: int, game_id: int, card_id: int, db) -> Dict:
     """
     Dead Card Folly:
@@ -3506,6 +3533,7 @@ async def play_dead_card_folly(player_id: int, game_id: int, card_id: int, db) -
         }
     }
 
+@ws_error_handler
 async def choose_direction_event_logic(choose_data: Dict, db) -> Dict:
     """
     Aplica la dirección para Dead Card Folly y anuncia los emparejamientos.
@@ -3553,6 +3581,7 @@ async def choose_direction_event_logic(choose_data: Dict, db) -> Dict:
         "additional_data": {"pairs": pairs, "direction": direction}
     }
 
+@ws_error_handler
 async def play_card_trade(player_id: int, game_id: int, card_id: int, db) -> Dict:
     """
     Card Trade:
@@ -3606,6 +3635,7 @@ async def play_card_trade(player_id: int, game_id: int, card_id: int, db) -> Dic
         }
     }
 
+@ws_error_handler
 async def play_point_your_suspicions(player_id: int, game_id: int, card_id: int, db) -> Dict:
     """
     Point Your Suspicions (desc '25'):
@@ -4062,6 +4092,7 @@ def get_turn_order(game_id: int, db) -> list[int]:
     return [row.player_id for row in turn_rows]
 
 
+@ws_error_handler
 async def process_card_selection_logic(select_data: Dict, db) -> Dict:
     """
     Función genérica para procesar selección de cartas
@@ -4170,6 +4201,7 @@ async def process_card_selection_logic(select_data: Dict, db) -> Dict:
         )
 
 
+@ws_error_handler
 async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
     """
     Completa la acción de un evento que requiere elegir jugador.
@@ -4401,6 +4433,7 @@ async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
             detail=f"Error al completar la selección de jugador: {str(e)}",
         )
         
+@ws_error_handler
 async def enviar_carta_logic(send_data: Dict, db) -> Dict:
     """
     Enviar una carta de un jugador a otro.
@@ -4633,6 +4666,7 @@ async def _discard_event_card(game_id: int, card_id: int, db) -> None:
     db.commit()
 
 
+@ws_error_handler
 async def robar_draft_logic(draw_data: Dict, db) -> Dict:
     """
     Roba una carta del mazo draft, la agrega a la mano del jugador,
@@ -4848,6 +4882,7 @@ async def robar_draft_logic(draw_data: Dict, db) -> Dict:
         )
 
 
+@ws_error_handler
 async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
     """Completa la acción de And Then There Was One More eligiendo secreto"""
     try:
@@ -4990,6 +5025,7 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
         )
 
 
+@ws_error_handler
 async def revelar_asesino_logic(db: Session, game_id: int, manager: Any):
     """
     Busca al asesino (secreto "3") y al cómplice (secreto "4")
@@ -5078,6 +5114,7 @@ def _compute_social_disgrace(db, game_id: int, player_id: int) -> bool:
 
     return all(bool(s.revealed) for s in secrets)
 
+@ws_error_handler
 async def finish_by_social_disgrace(db, game_id: int) -> None:
     """
     Si todos los inocentes (no asesino ni cómplice) están en desgracia social,
@@ -5121,6 +5158,7 @@ async def finish_by_social_disgrace(db, game_id: int) -> None:
         pass
 
 
+@ws_error_handler
 async def _broadcast_social_disgrace(db, game_id: int, player_ids: List[int]) -> None:
     """
     Recalcula, persiste en Player.social_disgrace y emite WS con el estado actualizado.
@@ -5158,6 +5196,7 @@ async def _broadcast_social_disgrace(db, game_id: int, player_ids: List[int]) ->
 
     await finish_by_social_disgrace(db, game_id)
 
+@ws_error_handler
 async def _start_turn_timer(game_id: int, db) -> None:
     """
     Arranca SIEMPRE un temporizador nuevo:
@@ -5180,6 +5219,7 @@ async def _start_turn_timer(game_id: int, db) -> None:
     task = asyncio.create_task(_run_turn_timer(game_id, db, epoch))
     TURN_TIMERS[game_id] = {"task": task}
 
+@ws_error_handler
 async def _run_turn_timer(game_id: int, db, epoch: int) -> None:
     """
     Temporizador de turno (delta-based):
