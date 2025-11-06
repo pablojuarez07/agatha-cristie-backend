@@ -2275,6 +2275,59 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             # Limpiar evento activo
             game.event_active = None
             db.commit()
+            
+            discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None),
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+            )
+            
+            discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description,
+            }
+            for card in discarded_cards
+            ]
+
+            actor_hand_cards = (
+                db.query(Card)
+                .filter(
+                    Card.game_id == game_id,
+                    Card.player_id == player_id,
+                    Card.discarded.is_(False),
+                )
+                .all()
+            )
+            actor_remaining_hand = [
+                {
+                    "card_id": c.card_id,
+                    "card_type": c.card_type,
+                    "description": c.description,
+                }
+                for c in actor_hand_cards
+            ]
+
+            await manager.broadcast(
+                {
+                    "titulo": "jugador_descarta",
+                    "datos": {
+                        "player_id": player_id,
+                        "game_id": game_id,
+                        "discarded_cards": discarded_cards_serializable,
+                        "remaining_hand": actor_remaining_hand,
+                    },
+                },
+                str(game_id),
+            )
 
             # Único WS minimalista
             await manager.broadcast(
@@ -2406,6 +2459,59 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             # Cerrar la ventana en curso
             game_row.event_active = None
             db.commit()
+
+            discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None),
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+            )
+            
+            discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description,
+            }
+            for card in discarded_cards
+            ]
+
+            actor_hand_cards = (
+                db.query(Card)
+                .filter(
+                    Card.game_id == game_id,
+                    Card.player_id == player_id,
+                    Card.discarded.is_(False),
+                )
+                .all()
+            )
+            actor_remaining_hand = [
+                {
+                    "card_id": c.card_id,
+                    "card_type": c.card_type,
+                    "description": c.description,
+                }
+                for c in actor_hand_cards
+            ]
+
+            await manager.broadcast(
+                {
+                    "titulo": "jugador_descarta",
+                    "datos": {
+                        "player_id": player_id,
+                        "game_id": game_id,
+                        "discarded_cards": discarded_cards_serializable,
+                        "remaining_hand": actor_remaining_hand,
+                    },
+                },
+                str(game_id),
+            )
 
             # Único WS minimalista
             await manager.broadcast(
