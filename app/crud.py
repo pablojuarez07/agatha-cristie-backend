@@ -13,7 +13,9 @@ from app.schemas import *
 from datetime import date
 from app.game.card_selection import CardSelectionService
 from typing import List, Dict, Any
+from app.database import SessionLocal
 import random
+import asyncio
 
 HAND_SIZE = 5
 DETECTIVE_REQUIRED = {
@@ -31,6 +33,12 @@ DETECTIVE_REQUIRED = {
 
 # Estado en memoria para la votación de "Point Your Suspicions"
 POINT_VOTE_STATE: Dict[int, Dict[str, Any]] = {}
+
+TURN_TIMER_SECONDS = 60
+TURN_TIMERS: Dict[int, Dict[str, Any]] = {}
+TURN_EPOCH: Dict[int, int] = {}
+TURN_LOCKS: Dict[int, asyncio.Lock] = {}
+EVENT_REMAINING_AT_START: Dict[int, int] = {}
 
 
 def get_all_games_logic(db) -> List[Dict]:
@@ -556,6 +564,11 @@ async def init_game_logic(game_id: int, db) -> Dict:
             }
         )
 
+        try:
+            asyncio.create_task(_start_turn_timer(game_id, db))
+        except Exception:
+            pass
+
         # mandar todo al front
         return {"game_id": game_id, "state": db_game.state}
     except Exception as e:
@@ -959,45 +972,65 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
             detail=f"Error al descartar cartas: {str(e)}",
         )
 
+def _get_turn_lock(game_id: int) -> asyncio.Lock:
+    lock = TURN_LOCKS.get(game_id)
+    if not lock:
+        lock = asyncio.Lock()
+        TURN_LOCKS[game_id] = lock
+    return lock
 
 async def next_turn_logic(game_id: int, db) -> Dict:
     """Pasa el turno al siguiente jugador según TURN_ORDER y devuelve el nuevo jugador con el turno"""
     # Obtener el juego
-    game = db.query(Game).filter(Game.game_id == game_id).first()
-    if not game:
-        raise HTTPException(status_code=404, detail="Partida no encontrada")
+    async with _get_turn_lock(game_id):
+        prev = TURN_TIMERS.get(game_id, {}).get("task")
+        if prev and not prev.done():
+            try:
+                prev.cancel()
+            except Exception:
+                pass
+        TURN_EPOCH[game_id] = TURN_EPOCH.get(game_id, 0) + 1
 
-    # Obtener el orden de turnos
-    turn_order = get_turn_order(game_id, db)
-    if not turn_order or len(turn_order) == 0:
-        raise HTTPException(
-            status_code=400, detail="No hay orden de turnos definido para esta partida"
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+        # Obtener el orden de turnos
+        turn_order = get_turn_order(game_id, db)
+        if not turn_order or len(turn_order) == 0:
+            raise HTTPException(
+                status_code=400, detail="No hay orden de turnos definido para esta partida"
+            )
+
+        # Buscar el índice del jugador actual
+        try:
+            idx = turn_order.index(game.turn_player_id)
+        except ValueError:
+            idx = 0  # Si no está, empieza por el primero
+
+        # Calcular el siguiente jugador
+        next_idx = (idx + 1) % len(turn_order)
+        next_player_id = turn_order[next_idx]
+
+        # Actualizar el turno en la base de datos
+        game.turn_player_id = next_player_id
+        db.commit()
+
+        await manager.broadcast(
+            {
+                "titulo": "cambio_de_turno",
+                "datos": {"game_id": game_id, "new_turn_player_id": next_player_id},
+            },
+            str(game_id),
         )
 
-    # Buscar el índice del jugador actual
-    try:
-        idx = turn_order.index(game.turn_player_id)
-    except ValueError:
-        idx = 0  # Si no está, empieza por el primero
+        try:
+            asyncio.create_task(_start_turn_timer(game_id, db))
+        except Exception:
+            pass
 
-    # Calcular el siguiente jugador
-    next_idx = (idx + 1) % len(turn_order)
-    next_player_id = turn_order[next_idx]
-
-    # Actualizar el turno en la base de datos
-    game.turn_player_id = next_player_id
-    db.commit()
-
-    await manager.broadcast(
-        {
-            "titulo": "cambio_de_turno",
-            "datos": {"game_id": game_id, "new_turn_player_id": next_player_id},
-        },
-        str(game_id),
-    )
-
-    # Devolver el nuevo jugador con el turno
-    return {"game_id": game_id, "new_turn_player_id": next_player_id}
+        # Devolver el nuevo jugador con el turno
+        return {"game_id": game_id, "new_turn_player_id": next_player_id}
 
 
 async def robar_logic(game_id: str, player_id: str, db) -> dict:
@@ -1402,6 +1435,10 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
 
                     # NUEVO: actualizar desgracia social de ambos (quien pierde y quien recibe)
                     await _broadcast_social_disgrace(db, game_id, [player_id, owner_id])
+                
+                game = db.query(Game).filter(Game.game_id == game_id).first()
+                game.event_active = None
+                db.commit()
 
                 return {
                     "message": message,
@@ -5120,3 +5157,198 @@ async def _broadcast_social_disgrace(db, game_id: int, player_ids: List[int]) ->
     )
 
     await finish_by_social_disgrace(db, game_id)
+
+async def _start_turn_timer(game_id: int, db) -> None:
+    """
+    Arranca SIEMPRE un temporizador nuevo:
+    - Cancela el anterior si existía.
+    - Incrementa el epoch y lo pasa al runner.
+    """
+    # Cancelar el anterior si existía
+    prev = TURN_TIMERS.get(game_id, {}).get("task")
+    if prev and not prev.done():
+        try:
+            prev.cancel()
+        except Exception:
+            pass
+
+    # Epoch nuevo
+    epoch = TURN_EPOCH.get(game_id, 0) + 1
+    TURN_EPOCH[game_id] = epoch
+
+    # Crear y guardar task
+    task = asyncio.create_task(_run_turn_timer(game_id, db, epoch))
+    TURN_TIMERS[game_id] = {"task": task}
+
+async def _run_turn_timer(game_id: int, db, epoch: int) -> None:
+    """
+    Temporizador de turno (delta-based):
+    - Arranca con TURN_TIMER_SECONDS.
+    - PAUSA inmediatamente si hay event_active y REANUDA con los segundos restantes al terminar.
+    - Solo pasa de turno cuando remaining llega a 0 y NO hay evento activo.
+    - Usa epoch + lock + lecturas frescas (SessionLocal) para evitar carreras y caché ORM.
+    """
+    from app.database import SessionLocal
+    import asyncio
+
+    def _get_state_cols():
+        # Devuelve (turn_player_id, state, event_active) con sesión nueva (sin identity map)
+        with SessionLocal() as s:
+            row = (
+                s.query(Game.turn_player_id, Game.state, Game.event_active)
+                .filter(Game.game_id == game_id)
+                .first()
+            )
+            return row
+
+    try:
+        row0 = _get_state_cols()
+        if not row0:
+            return
+        turn_player_id, state0, ev0 = row0
+        if state0 != "in_progress":
+            return
+
+        loop = asyncio.get_running_loop()
+        # Estado del timer
+        remaining = float(TURN_TIMER_SECONDS)
+        paused = bool(ev0)
+        last_tick = loop.time()
+        last_reported = None
+
+        # Primer broadcast
+        await manager.broadcast(
+            {
+                "titulo": "timer_update",
+                "datos": {
+                    "game_id": game_id,
+                    "current_turn_player_id": turn_player_id,
+                    "remaining_seconds": int(remaining),
+                    "event_active": ev0,
+                    "waiting_event": bool(ev0),
+                },
+            },
+            str(game_id),
+        )
+
+        while True:
+            # Invalidación por epoch
+            if TURN_EPOCH.get(game_id) != epoch:
+                break
+
+            row = _get_state_cols()
+            if not row:
+                break
+            cur_turn, state, event_active = row
+            if state != "in_progress":
+                break
+            if cur_turn != turn_player_id:
+                # Cambió el turno (otro lado lo pasó)
+                break
+
+            now = loop.time()
+
+            # Toggle pausa según event_active
+            if event_active and not paused:
+                paused = True
+                # No consumir tiempo durante la pausa
+                last_tick = now
+            elif not event_active and paused:
+                paused = False
+                # Reanudar: reiniciar baseline para delta
+                last_tick = now
+
+            # Consumir tiempo solo si no está en pausa
+            if not paused:
+                delta = now - last_tick
+                if delta > 0:
+                    remaining = max(0.0, remaining - delta)
+                    last_tick = now
+            else:
+                # En pausa, descartamos tiempo transcurrido
+                last_tick = now
+
+            rem_int = int(remaining)
+
+            if rem_int != last_reported:
+                last_reported = rem_int
+                await manager.broadcast(
+                    {
+                        "titulo": "timer_update",
+                        "datos": {
+                            "game_id": game_id,
+                            "current_turn_player_id": turn_player_id,
+                            "remaining_seconds": rem_int,
+                            "event_active": event_active,
+                            "waiting_event": bool(event_active),
+                        },
+                    },
+                    str(game_id),
+                )
+
+            # Llegó a 0 y no está en pausa: intentar pasar turno
+            if not paused and rem_int <= 0:
+                # Releer justo antes (evita carrera: si apareció evento, no pasar)
+                row_now = _get_state_cols()
+                if not row_now:
+                    break
+                cur_now, st_now, ev_now = row_now
+                if st_now != "in_progress" or cur_now != turn_player_id:
+                    break
+                if ev_now:
+                    # Evento apareció justo al expirar: pausar y continuar
+                    paused = True
+                    last_tick = loop.time()
+                    await manager.broadcast(
+                        {
+                            "titulo": "timer_update",
+                            "datos": {
+                                "game_id": game_id,
+                                "current_turn_player_id": turn_player_id,
+                                "remaining_seconds": 0,
+                                "event_active": ev_now,
+                                "waiting_event": True,
+                            },
+                        },
+                        str(game_id),
+                    )
+                    await asyncio.sleep(0.5)
+                    continue
+
+                # Pasar turno (serializado y revalidado)
+                try:
+                    async with _get_turn_lock(game_id):
+                        if TURN_EPOCH.get(game_id) != epoch:
+                            break
+                        cur3, st3, ev3 = _get_state_cols()
+                        if not cur3 or st3 != "in_progress" or cur3 != turn_player_id or ev3:
+                            # Cambió algo o apareció evento: volver al loop
+                            await asyncio.sleep(0.25)
+                            continue
+
+                        # Invalidar timers viejos y cancelar actual
+                        TURN_EPOCH[game_id] = TURN_EPOCH.get(game_id, 0) + 1
+                        prev = TURN_TIMERS.get(game_id, {}).get("task")
+                        if prev and not prev.done():
+                            try:
+                                prev.cancel()
+                            except Exception:
+                                pass
+                    # Llamar fuera del lock
+                    await next_turn_logic(game_id, db)
+                except asyncio.CancelledError:
+                    return
+                except Exception:
+                    pass
+                break
+
+            await asyncio.sleep(0.25)
+    except asyncio.CancelledError:
+        return
+    finally:
+        try:
+            row = TURN_TIMERS.get(game_id)
+            if row and row.get("task") and row["task"].done():
+                TURN_TIMERS.pop(game_id, None)
+        except Exception:
+            pass
