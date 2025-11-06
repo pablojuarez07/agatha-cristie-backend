@@ -2202,6 +2202,56 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
                 )
             )
         next_pos += 1
+        
+        db.flush()  # asegurar que las queries vean el estado actualizado
+
+        discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded.is_(True),
+                Deck.position_discard.isnot(None),
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+        )
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description,
+            }
+            for card in discarded_cards
+        ]
+
+        nsf_player_hand_cards = (
+            db.query(Card)
+            .filter(
+                Card.game_id == game_id,
+                Card.player_id == player_id,
+                Card.discarded.is_(False),
+            )
+            .all()
+        )
+        nsf_player_remaining_hand = [
+            {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+            for c in nsf_player_hand_cards
+        ]
+
+        await manager.broadcast(
+            {
+                "titulo": "jugador_descarta",
+                "datos": {
+                    "player_id": player_id,  # jugador que jugó la NSF
+                    "game_id": game_id,
+                    "discarded_cards": discarded_cards_serializable,
+                    "remaining_hand": nsf_player_remaining_hand,
+                },
+            },
+            str(game_id),
+        )
 
         if effect_type == "event":
             actor_player_id = int(body["actor_player_id"])
@@ -2276,54 +2326,52 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             game.event_active = None
             db.commit()
             
+            # Estado del mazo de descarte (global)
             discarded_cards = (
-            db.query(Card)
-            .join(Deck, Card.card_id == Deck.card_id)
-            .filter(
-                Deck.game_id == game_id,
-                Deck.discarded == True,
-                Deck.position_discard.isnot(None),
+                db.query(Card)
+                .join(Deck, Card.card_id == Deck.card_id)
+                .filter(
+                    Deck.game_id == game_id,
+                    Deck.discarded == True,
+                    Deck.position_discard.isnot(None),
+                )
+                .order_by(Deck.position_discard.asc())
+                .all()
             )
-            .order_by(Deck.position_discard.asc())
-            .all()
-            )
-            
             discarded_cards_serializable = [
-            {
-                "card_id": card.card_id,
-                "game_id": card.game_id,
-                "card_type": card.card_type,
-                "description": card.description,
-            }
-            for card in discarded_cards
+                {
+                    "card_id": card.card_id,
+                    "game_id": card.game_id,
+                    "card_type": card.card_type,
+                    "description": card.description,
+                }
+                for card in discarded_cards
             ]
 
-            actor_hand_cards = (
+            # Mano del actor del evento (se le quitó la carta de evento)
+            event_player_hand_cards = (
                 db.query(Card)
                 .filter(
                     Card.game_id == game_id,
-                    Card.player_id == player_id,
+                    Card.player_id == actor_player_id,
                     Card.discarded.is_(False),
                 )
                 .all()
             )
-            actor_remaining_hand = [
-                {
-                    "card_id": c.card_id,
-                    "card_type": c.card_type,
-                    "description": c.description,
-                }
-                for c in actor_hand_cards
+            event_player_remaining_hand = [
+                {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+                for c in event_player_hand_cards
             ]
 
+            # WS 1: actualizar mano del actor del evento (se le descartó la carta de evento)
             await manager.broadcast(
                 {
                     "titulo": "jugador_descarta",
                     "datos": {
-                        "player_id": player_id,
+                        "player_id": actor_player_id,
                         "game_id": game_id,
                         "discarded_cards": discarded_cards_serializable,
-                        "remaining_hand": actor_remaining_hand,
+                        "remaining_hand": event_player_remaining_hand,
                     },
                 },
                 str(game_id),
@@ -2408,110 +2456,31 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
                 db.query(SetCards).filter(SetCards.set_id == detective_set.set_id).delete(synchronize_session=False)
                 db.delete(detective_set)
                 db.flush()
+                await manager.broadcast(
+                    {
+                        "titulo": "set_devuelto",
+                        "datos": {
+                            "game_id": game_id,
+                            "removed_set_id": set_id,
+                            "detective_type": detective_code,
+                            "returned_cards": [
+                                {
+                                    "card_id": c.card_id,
+                                    "description": c.description,
+                                    "card_type": c.card_type,
+                                }
+                                for c in cards
+                            ],
+                        },
+                    }, str(game_id))
             else:
-                # Descartar todas las cartas del set y eliminarlo
-                set_cards = db.query(SetCards).filter(SetCards.set_id == detective_set.set_id).all()
-                card_ids = [sc.card_id for sc in set_cards]
-                cards = db.query(Card).filter(Card.card_id.in_(card_ids)).all()
-
-                max_pos = (
-                    db.query(Deck.position_discard)
-                    .filter(Deck.game_id == game_id)
-                    .order_by(Deck.position_discard.desc())
-                    .first()
-                )
-                next_pos_local = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
-
-                for c in cards:
-                    c.player_id = None
-                    c.discarded = True
-                    deck_row = (
-                        db.query(Deck)
-                        .filter(Deck.game_id == game_id, Deck.card_id == c.card_id)
-                        .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
-                        .first()
-                    )
-                    if deck_row:
-                        deck_row.position_regular = None
-                        deck_row.position_draft = None
-                        deck_row.draft = False
-                        deck_row.taken = False
-                        deck_row.discarded = True
-                        deck_row.position_discard = next_pos_local
-                    else:
-                        db.add(
-                            Deck(
-                                game_id=game_id,
-                                card_id=c.card_id,
-                                position_regular=None,
-                                position_discard=next_pos_local,
-                                discarded=True,
-                                taken=False,
-                                draft=False,
-                            )
-                        )
-                    next_pos_local += 1
-
-                db.query(SetCards).filter(SetCards.set_id == detective_set.set_id).delete(synchronize_session=False)
-                db.delete(detective_set)
+                # Marcar set como jugado (sin efecto)
+                detective_set.status = "played"
                 db.flush()
 
             # Cerrar la ventana en curso
             game_row.event_active = None
             db.commit()
-
-            discarded_cards = (
-            db.query(Card)
-            .join(Deck, Card.card_id == Deck.card_id)
-            .filter(
-                Deck.game_id == game_id,
-                Deck.discarded == True,
-                Deck.position_discard.isnot(None),
-            )
-            .order_by(Deck.position_discard.asc())
-            .all()
-            )
-            
-            discarded_cards_serializable = [
-            {
-                "card_id": card.card_id,
-                "game_id": card.game_id,
-                "card_type": card.card_type,
-                "description": card.description,
-            }
-            for card in discarded_cards
-            ]
-
-            actor_hand_cards = (
-                db.query(Card)
-                .filter(
-                    Card.game_id == game_id,
-                    Card.player_id == player_id,
-                    Card.discarded.is_(False),
-                )
-                .all()
-            )
-            actor_remaining_hand = [
-                {
-                    "card_id": c.card_id,
-                    "card_type": c.card_type,
-                    "description": c.description,
-                }
-                for c in actor_hand_cards
-            ]
-
-            await manager.broadcast(
-                {
-                    "titulo": "jugador_descarta",
-                    "datos": {
-                        "player_id": player_id,
-                        "game_id": game_id,
-                        "discarded_cards": discarded_cards_serializable,
-                        "remaining_hand": actor_remaining_hand,
-                    },
-                },
-                str(game_id),
-            )
 
             # Único WS minimalista
             await manager.broadcast(
