@@ -2000,6 +2000,20 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
             if nsf_holders:
                 game.event_active = f"pending_event:{event_code}"
                 db.commit()
+                
+                await manager.broadcast(
+                    {
+                        "titulo": "evento_pendiente",
+                        "datos": {
+                            "game_id": game_id,
+                            "actor_player_id": player_id,
+                            "event_code": event_code,
+                            "event_card_id": card_id,
+                        },
+                    },
+                    str(game_id),
+                )
+                
                 return {
                     "message": "Esperando Not So Fast (ventana de gracia)",
                     "event_executed": "confirm_event_pending",
@@ -3813,7 +3827,7 @@ async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -
         # Usar servicio modular
         card_selection_service = CardSelectionService(db)
         selection_data = await card_selection_service.prepare_card_selection(
-            game_id=game_id, player_id=player_id, event_name="look_into_ashes", limit=5
+            game_id=game_id, player_id=player_id, event_name="look_into_ashes", limit=5, event_card_id=card_id,
         )
         selection_data["event_card_id"] = card_id
 
