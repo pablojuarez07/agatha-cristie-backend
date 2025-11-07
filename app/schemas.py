@@ -190,7 +190,7 @@ class ChooseSetEventRequest(BaseModel):
     player_id: int
     game_id: int
     set_id: int  # ID del set a robar
-    event_type: Literal["Another Victim", "add_card_to_set"]
+    event_type: Literal["another_victim", "add_card_to_set"]
     card_id: Optional[int] = None
     #card_id: int
     
