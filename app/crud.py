@@ -2257,14 +2257,29 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             actor_player_id = int(body["actor_player_id"])
             event_card_id = body.get("event_card_id")
 
-            # Debe existir un pending_event compatible (sin deadline)
             active = game.event_active or ""
-            if not active.startswith("pending_event:"):
+            active_code = None
+            
+            # Estados de ventana cancelables por NSF (no-pending) -> código de evento
+            CANCELABLE_EVENT_STATES = {
+                "look_into_ashes": "20",                         # Look Into The Ashes
+                "Cards off the table": "17",                     # Cards off the table
+                "Another Victim": "18",                          # Another Victim
+                "and_then_there_was_one_more": "22",             # And Then There Was One More (elegir secreto)
+                "and_then_there_was_one_more_choose_player": "22",  # And Then... (elegir jugador)
+                # "Early Train To Paddington": "24",             # opcional, normalmente va por pending_event:24
+            }
+            
+            if active.startswith("pending_event:"):
+                try:
+                    active_code = active.split(":")[1]  # ej. "23"
+                except Exception:
+                    raise HTTPException(status_code=409, detail="Estado de evento pendiente inválido")
+            elif active in CANCELABLE_EVENT_STATES:
+                # Permitir cancelar eventos específicos con NSF
+                active_code = CANCELABLE_EVENT_STATES[active]
+            else:
                 raise HTTPException(status_code=409, detail="No hay un evento pendiente para cancelar")
-            try:
-                active_code = active.split(":")[1]  # código del evento pendiente (ej. "23")
-            except Exception:
-                raise HTTPException(status_code=409, detail="Estado de evento pendiente inválido")
 
             # Descartar carta de evento del actor (por id si viene, o por código)
             ev = None
