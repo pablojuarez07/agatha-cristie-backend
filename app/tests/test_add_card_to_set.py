@@ -212,39 +212,26 @@ async def test_add_card_to_set_error_wrong_owner_for_normal(mock_db):
 
 
 @pytest.mark.asyncio
-async def test_add_card_to_set_success_harley_quin(mock_db):
-    """Harley Quin ('14') puede agregarse a cualquier set propio (comodín) => elegir_secreto_set (ej: set '7')."""
+async def test_add_card_to_set_fails_harley_quin(mock_db):
+    """Harley Quin ('14') NO puede agregarse a un set existente (propio) => 400."""
+
     choose_data = {"player_id": 1, "game_id": 1, "set_id": 101, "card_id": 206, "event_type": "add_card_to_set"}
 
     mock_game = MagicMock(game_id=1, turn_player_id=1)
     mock_set = MagicMock(set_id=101, game_id=1, player_id=1, status="played", detective_type="7")
     mock_card = MagicMock(card_id=206, player_id=1, game_id=1, card_type="detective", description="14", discarded=False)
-    mock_deck_row = MagicMock()
-    sc1 = MagicMock(card_id=206)
-    card_in_set = MagicMock(card_id=206, description="14", card_type="detective")
-    secret1 = MagicMock(secret_id=801, description="Sx", player_id=2, revealed=False)
 
     q_game = MagicMock(); q_game.filter.return_value.first.return_value = mock_game
     q_set = MagicMock(); q_set.filter.return_value.first.return_value = mock_set
     q_card = MagicMock(); q_card.filter.return_value.first.return_value = mock_card
-    q_deck = MagicMock(); q_deck.filter.return_value.order_by.return_value.first.return_value = mock_deck_row
-    q_setcards = MagicMock(); q_setcards.filter.return_value.all.return_value = [sc1]
-    q_cards = MagicMock(); q_cards.filter.return_value.all.return_value = [card_in_set]
-    q_secrets = MagicMock(); q_secrets.filter.return_value.all.return_value = [secret1]
-    q_remaining = MagicMock(); q_remaining.filter.return_value.all.return_value = []
 
-    mock_db.query.side_effect = [q_game, q_set, q_card, q_deck, q_setcards, q_cards, q_secrets, q_remaining]
+    # Solo hace falta mockear hasta la validación de Harley Quin
+    mock_db.query.side_effect = [q_game, q_set, q_card]
 
-    with patch('app.crud.manager.broadcast', new_callable=AsyncMock) as mock_broadcast, \
-         patch('app.crud.jsonable_encoder', side_effect=lambda x: x):
-        res = await choose_set_event_logic(choose_data, mock_db)
-
-    assert res["event_executed"] == "detective_set_extended"
-    assert mock_broadcast.await_count == 2
-    assert mock_broadcast.await_args_list[0].args[0]["titulo"] == "set_actualizado"
-    assert mock_broadcast.await_args_list[1].args[0]["titulo"] == "elegir_secreto_set"
-    # Carta salió de la mano
-    assert mock_card.player_id is None
+    with pytest.raises(HTTPException) as exc_info:
+        await choose_set_event_logic(choose_data, mock_db)
+    assert exc_info.value.status_code == 400
+    assert "Harley Quin" in exc_info.value.detail
 
 @pytest.mark.asyncio
 async def test_add_card_to_set_error_harley_quin_foreign_set(mock_db):

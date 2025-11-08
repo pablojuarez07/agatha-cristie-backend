@@ -1582,6 +1582,9 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
             if card.card_type == "detective":
                 description = str(card.description)
                 
+                if description == "14":
+                    raise HTTPException(status_code=400, detail="Harley Quin no puede agregarse a sets existentes")
+                
                 game = db.query(Game).filter(Game.game_id == game_id).first()
                 if not game:
                     raise HTTPException(status_code=404, detail="Partida no encontrada")
@@ -2554,13 +2557,14 @@ async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
                     raise HTTPException(status_code=404, detail="Carta no válida para agregar")
 
                 desc = str(card.description)
+                
+                if desc == "14":
+                    raise HTTPException(status_code=400, detail="Harley Quin no puede agregarse a sets existentes")
 
                 if desc == "15":
                     if detective_set.player_id == player_id:
                         raise HTTPException(status_code=400, detail="Ariadne solo puede agregarse a sets de otro jugador")
-                elif desc == "14":
-                    if detective_set.player_id != player_id:
-                        raise HTTPException(status_code=400, detail="Harley Quin solo puede agregarse a sets propios")
+
                 else:
                     if detective_set.player_id != player_id:
                         raise HTTPException(status_code=400, detail="Solo puedes extender tus propios sets con cartas originales")
