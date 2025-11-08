@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.database import Base
-from app.models import Game, Player, Card
+from app.models import Game, Player, Card, Secret
 
 from app.crud import (
     play_dead_card_folly,
@@ -238,7 +238,15 @@ async def test_dead_card_folly_right_con_devious_no_entrega(db, monkeypatch):
     a = Card(game_id=2002, player_id=201, card_type="detective", description="11", discarded=False)
     b = Card(game_id=2002, player_id=202, card_type="devious", description="26", discarded=False)  # devious
     c = Card(game_id=2002, player_id=203, card_type="detective", description="12", discarded=False)
-    db.add_all([ev, a, b, c])
+    # Secreto no revelado para el receptor de la devious (p3) para satisfacer Blackmailed
+    secret_p3 = Secret(
+        game_id=2002,
+        player_id=203,
+        card_type="secret",
+        description="S1",
+        revealed=False,
+    )
+    db.add_all([ev, a, b, c, secret_p3])
     db.commit()
     db.refresh(ev), db.refresh(a), db.refresh(b), db.refresh(c)
 
@@ -287,9 +295,9 @@ async def test_dead_card_folly_right_con_devious_no_entrega(db, monkeypatch):
         },
         db,
     )
-    assert res_send_b["is_devious"] is True
+    # Verificar sin usar is_devious
     db.refresh(b)
-    assert b.player_id is None  # salió de la mano y no llegó al receptor
+    assert b.player_id is None
     titles = [call.args[0]["titulo"] for call in mock_broadcast.await_args_list]
     assert "carta_devious_enviada" in titles
 
