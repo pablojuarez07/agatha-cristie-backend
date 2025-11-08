@@ -40,7 +40,6 @@ TURN_EPOCH: Dict[int, int] = {}
 TURN_LOCKS: Dict[int, asyncio.Lock] = {}
 EVENT_REMAINING_AT_START: Dict[int, int] = {}
 
-
 def get_all_games_logic(db) -> List[Dict]:
     """Obtener todas las partidas"""
     try:
@@ -67,7 +66,6 @@ def get_all_games_logic(db) -> List[Dict]:
         )
     finally:
         db.close()
-
 
 def get_game_started_logic(game_id: int, db) -> Dict:
     """Obtener información detallada de una partida iniciada"""
@@ -217,7 +215,6 @@ def get_game_started_logic(game_id: int, db) -> Dict:
             detail=f"Error al obtener información de la partida: {str(e)}",
         )
 
-
 def get_lobby_logic(game_id: int, db) -> Dict:
     """Obtener información del lobby de una partida"""
     try:
@@ -261,7 +258,6 @@ def get_lobby_logic(game_id: int, db) -> Dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al obtener información del lobby: {str(e)}",
         )
-
 
 async def create_game_logic(game, player, ws_id, db) -> Dict:
     """Crear una nueva partida"""
@@ -335,7 +331,6 @@ async def create_game_logic(game, player, ws_id, db) -> Dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al crear la partida: {str(e)}",
         )
-
 
 async def join_game_logic(game_id, player, ws_id, db) -> Dict:
     """Unirse a una partida existente"""
@@ -412,7 +407,6 @@ async def join_game_logic(game_id, player, ws_id, db) -> Dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al unirse a la partida: {str(e)}",
         )
-
 
 async def init_game_logic(game_id: int, db) -> Dict:
     """Iniciar una partida existente"""
@@ -577,7 +571,6 @@ async def init_game_logic(game_id: int, db) -> Dict:
             detail=f"Error al iniciar la partida: {str(e)}",
         )
 
-
 async def abandon_game_logic(player_id: int, ws_id: str, db) -> Dict:
     """
     Abandona una partida que no está iniciada:
@@ -693,7 +686,6 @@ async def abandon_game_logic(player_id: int, ws_id: str, db) -> Dict:
             status_code=500, detail=f"Error al abandonar partida: {str(e)}"
         )
 
-
 def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
     """Obtener las cartas en la mano de un jugador"""
     try:
@@ -751,7 +743,6 @@ def get_player_hand_logic(player_id: int, game_id: int, db) -> Dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al obtener la mano del jugador: {str(e)}",
         )
-
 
 async def discard_cards_logic(discard_data: Dict, db) -> Dict:
     """Descartar cartas de la mano de un jugador y registrar el descarte en Deck"""
@@ -1032,7 +1023,6 @@ async def next_turn_logic(game_id: int, db) -> Dict:
         # Devolver el nuevo jugador con el turno
         return {"game_id": game_id, "new_turn_player_id": next_player_id}
 
-
 async def robar_logic(game_id: str, player_id: str, db) -> dict:
     """Robar carta(s) desde el mazo persistido en Deck"""
     try:
@@ -1178,7 +1168,6 @@ async def robar_logic(game_id: str, player_id: str, db) -> dict:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al robar cartas: {str(e)}")
 
-
 async def choose_player_logic(choose_data: Dict, db) -> Dict:
     """Completar acción de set eligiendo jugador objetivo"""
     try:
@@ -1263,7 +1252,6 @@ async def choose_player_logic(choose_data: Dict, db) -> Dict:
         raise HTTPException(
             status_code=500, detail=f"Error al elegir jugador: {str(e)}"
         )
-
 
 async def choose_secret_logic(choose_data: Dict, db) -> Dict:
     try:
@@ -1560,7 +1548,6 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             status_code=500, detail=f"Error al elegir secreto: {str(e)}"
         )
 
-
 """
 async def choose_set_logic(choose_data: Dict, db) -> Dict:
     Completar acción de Ariadne Oliver eligiendo set objetivo
@@ -1587,7 +1574,6 @@ async def choose_set_logic(choose_data: Dict, db) -> Dict:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al elegir set: {str(e)}")
 """
-
 
 # gestor de gestores
 async def play_card_logic(play_data: Dict, db) -> Dict:
@@ -1716,10 +1702,7 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
             detail=f"Error al jugar la carta: {str(e)}",
         )
 
-
 # gestor de detectives
-
-
 async def _create_detective_set_logic(
     player_id: int, game_id: int, card_ids: List[int], db
 ) -> Dict:
@@ -1939,7 +1922,6 @@ async def _create_detective_set_logic(
             status_code=500, detail=f"Error al crear set de detective: {str(e)}"
         )
 
-
 """
 async def _execute_detective_action(detective_set: Sets, cards: List[Card], play_data: Dict, db) -> Dict:
 
@@ -1960,8 +1942,6 @@ async def _execute_detective_action(detective_set: Sets, cards: List[Card], play
 """
 
 # gestor de eventos
-
-
 async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Dict:
     """
     Gestor de eventos para jugar cartas.
@@ -2042,10 +2022,7 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
             detail=f"Error al jugar la carta: {str(e)}",
         )
 
-
 # FUNCIONES PARA CADA EVENTO
-
-
 async def play_delay_murderer_escape(
     player_id: int, game_id: int, card_id: int, db
 ) -> Dict:
@@ -2267,7 +2244,6 @@ async def play_delay_murderer_escape(
             detail=f"Error al jugar Delay The Murderer Escape: {str(e)}",
         )
 
-
 async def play_another_victim(player_id: int, game_id: int, card_id: int, db) -> Dict:
     """
     Another Victim: Roba un set completo de otro jugador y ejecuta su efecto
@@ -2429,7 +2405,6 @@ async def play_another_victim(player_id: int, game_id: int, card_id: int, db) ->
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error en Another Victim: {str(e)}",
         )
-
 
 async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
     """
@@ -2746,7 +2721,6 @@ async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al elegir set: {str(e)}")
 
-
 async def play_and_then_there_was_one_more(
     player_id: int, game_id: int, card_id: int, db
 ) -> Dict:
@@ -2817,7 +2791,6 @@ async def play_and_then_there_was_one_more(
             status_code=500,
             detail=f"Error al jugar And Then There Was One More: {str(e)}",
         )
-
 
 async def _apply_and_then_there_was_one_more(
     player_id: int,
@@ -2991,7 +2964,6 @@ async def _apply_and_then_there_was_one_more(
             detail=f"Error al aplicar And Then There Was One More: {str(e)}",
         )
 
-
 async def play_early_train_to_paddington(
     player_id: int, game_id: int, card_id: int, db
 ) -> Dict:
@@ -3153,7 +3125,6 @@ async def play_early_train_to_paddington(
             status_code=500, detail=f"Error al jugar la carta: {str(e)}"
         )
 
-
 async def play_cards_off_the_table(
     player_id: int, game_id: int, card_id: int, db
 ) -> Dict:
@@ -3196,7 +3167,6 @@ async def play_cards_off_the_table(
             "event_card_id": card_id,
         },
     }
-
 
 async def _apply_cards_off_the_table(
     player_id: int, game_id: int, target_player_id: int, event_card_id: int | None, db
@@ -3410,7 +3380,6 @@ async def _apply_cards_off_the_table(
         "target_remaining_hand": target_remaining_payload,
         "actor_remaining_hand": actor_remaining_hand,
     }
-
 
 async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -> Dict:
     """
@@ -3756,7 +3725,6 @@ def create_secrets_for_game(game_id: int, db) -> None:
     db.add_all(secrets)
     db.commit()
 
-
 def create_deck_for_game(game_id: int, db) -> None:
     """
     Crea el mazo inicial:
@@ -4023,7 +3991,6 @@ def create_deck_for_game(game_id: int, db) -> None:
     db.add_all(cards)
     db.commit()
 
-
 def deal_cards_logic(game_id: int, db) -> None:
     """Repartir las 6 cartas iniciales a todos los jugadores al iniciar la partida"""
     try:
@@ -4050,7 +4017,6 @@ def deal_cards_logic(game_id: int, db) -> None:
             detail=f"Error al repartir cartas: {str(e)}",
         )
 
-
 def get_turn_order(game_id: int, db) -> list[int]:
     """Devuelve la lista de player_id en el orden de turnos para una partida"""
     turn_rows = (
@@ -4060,7 +4026,6 @@ def get_turn_order(game_id: int, db) -> list[int]:
         .all()
     )
     return [row.player_id for row in turn_rows]
-
 
 async def process_card_selection_logic(select_data: Dict, db) -> Dict:
     """
@@ -4168,7 +4133,6 @@ async def process_card_selection_logic(select_data: Dict, db) -> Dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al seleccionar carta: {str(e)}",
         )
-
 
 async def choose_player_event_logic(choose_data: Dict, db) -> Dict:
     """
@@ -4568,7 +4532,6 @@ async def enviar_carta_logic(send_data: Dict, db) -> Dict:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al enviar carta: {str(e)}")
 
-
 async def _discard_event_card(game_id: int, card_id: int, db) -> None:
     """Descarta una carta de evento y la registra en Deck"""
     max_pos = (
@@ -4631,7 +4594,6 @@ async def _discard_event_card(game_id: int, card_id: int, db) -> None:
             )
         next_pos += 1
     db.commit()
-
 
 async def robar_draft_logic(draw_data: Dict, db) -> Dict:
     """
@@ -4847,7 +4809,6 @@ async def robar_draft_logic(draw_data: Dict, db) -> Dict:
             status_code=500, detail=f"Error al robar del draft: {str(e)}"
         )
 
-
 async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
     """Completa la acción de And Then There Was One More eligiendo secreto"""
     try:
@@ -4989,7 +4950,6 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
             status_code=500, detail=f"Error al elegir secreto: {str(e)}"
         )
 
-
 async def revelar_asesino_logic(db: Session, game_id: int, manager: Any):
     """
     Busca al asesino (secreto "3") y al cómplice (secreto "4")
@@ -5057,7 +5017,6 @@ async def revelar_asesino_logic(db: Session, game_id: int, manager: Any):
         str(game_id),
     )
 
-
 def _compute_social_disgrace(db, game_id: int, player_id: int) -> bool:
     """
     Devuelve True si:
@@ -5087,14 +5046,14 @@ async def finish_by_social_disgrace(db, game_id: int) -> None:
         game = db.query(Game).filter(Game.game_id == game_id).first()
         if not game or game.state == "finished":
             return
-
+        """"
         murderer = db.query(Player).filter(
             Player.game_id == game_id, Player.murderer.is_(True)
         ).first()
         accomplice = db.query(Player).filter(
             Player.game_id == game_id, Player.accomplice.is_(True)
         ).first()
-
+        """
         players = db.query(Player).filter(Player.game_id == game_id).all()
         innocents = [p for p in players if not p.murderer and not p.accomplice]
         if not innocents:
@@ -5103,23 +5062,68 @@ async def finish_by_social_disgrace(db, game_id: int) -> None:
         if all(bool(p.social_disgrace) for p in innocents):
             game.state = "finished"
             db.commit()
+        
+            murderer_player = (
+                db.query(Player)
+                .join(Player.secrets)
+                .filter(
+                    Secret.description == "3",
+                    Secret.game_id == game_id,
+                    Player.game_id == game_id,
+                )
+                .first()
+            )
+
+            accomplice_player = (
+                db.query(Player)
+                .join(Player.secrets)
+                .filter(
+                    Secret.description == "4",
+                    Secret.game_id == game_id,
+                    Player.game_id == game_id,
+                )
+                .first()
+            )
+
+            asesino_data = None
+            if murderer_player:
+                asesino_data = {
+                    "player_id": murderer_player.player_id,
+                    "name": murderer_player.name,
+                    "avatar": murderer_player.avatar,
+                }
+            else:
+                print(
+                    f"Info: No se encontró Asesino (secreto '3') para el juego {game_id} en esta revelación."
+                )
+
+            complice_data = None
+            if accomplice_player:
+                complice_data = {
+                    "player_id": accomplice_player.player_id,
+                    "name": accomplice_player.name,
+                    "avatar": accomplice_player.avatar,
+                }
+
+            if not asesino_data and not complice_data:
+                print(
+                    f"Error de lógica: No se encontró ni asesino ni cómplice para revelar en el juego {game_id}."
+                )
+                return
 
             end_payload = {
                 "titulo": "victoria_desgracia_social",
                 "datos": {
+                    "message": "",
                     "game_id": game_id,
-                    "state": game.state,
-                    "reason": "desgracia_social",
-                    "message": "Todos los inocentes están en desgracia social",
-                    "winner_murderer": murderer.player_id if murderer else None,
-                    "winner_accomplice": accomplice.player_id if accomplice else None,
+                    "asesino": asesino_data,
+                    "complice": complice_data,
                 },
             }
             await manager.broadcast(jsonable_encoder(end_payload), str(game_id))
     except Exception:
         # No romper el flujo si algo falla aquí
         pass
-
 
 async def _broadcast_social_disgrace(db, game_id: int, player_ids: List[int]) -> None:
     """
