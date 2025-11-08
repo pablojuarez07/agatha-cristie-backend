@@ -1519,35 +1519,6 @@ async def choose_secret_logic(choose_data: Dict, db) -> Dict:
             status_code=500, detail=f"Error al elegir secreto: {str(e)}"
         )
 
-
-"""
-async def choose_set_logic(choose_data: Dict, db) -> Dict:
-    Completar acción de Ariadne Oliver eligiendo set objetivo
-    try:
-        player_id = choose_data["player_id"]
-        game_id = choose_data["game_id"]
-        card_id = choose_data["card_id"]
-        target_set_id = choose_data["target_set_id"]
-
-        # Validar que la partida existe y es el turno del jugador
-        game = db.query(Game).filter(Game.game_id == game_id).first()
-        if not game:
-            raise HTTPException(status_code=404, detail="Partida no encontrada")
-
-        if game.turn_player_id != player_id:
-            raise HTTPException(status_code=400, detail="No es tu turno")
-
-        # Usar la misma lógica que ya tienes en add_ariadne_to_set_logic
-        return await add_ariadne_to_set_logic(player_id, game_id, card_id, target_set_id, db)
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Error al elegir set: {str(e)}")
-"""
-
-
 # gestor de gestores
 async def play_card_logic(play_data: Dict, db) -> Dict:
     """
@@ -1896,26 +1867,6 @@ async def _create_detective_set_logic(
         raise HTTPException(
             status_code=500, detail=f"Error al crear set de detective: {str(e)}"
         )
-
-
-"""
-async def _execute_detective_action(detective_set: Sets, cards: List[Card], play_data: Dict, db) -> Dict:
-
-    Despacha al handler específico del detective.
-    detective_set.detective_type puede ser nombre ("Hercule Poirot") o código ("7").
-
-    key = detective_set.detective_type
-    handler = DETECTIVE_HANDLERS.get(key, None)
-    if not handler:
-        # Intentar normalizar por si guardaste nombre/código inverso
-        normalized = str(key).strip()
-        handler = DETECTIVE_HANDLERS.get(normalized, None)
-
-    if not handler:
-        return await handle_not_implemented(detective_set, cards, play_data, db)
-
-    return await handler(detective_set, cards, play_data, db)
-"""
 
 # gestor de eventos
 
