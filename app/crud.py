@@ -33,7 +33,7 @@ DETECTIVE_REQUIRED = {
 
 # Estado en memoria para la votación de "Point Your Suspicions"
 POINT_VOTE_STATE: Dict[int, Dict[str, Any]] = {}
-
+BLACKMAILED_STATE: Dict[int, Dict[str, Any]] = {}
 TURN_TIMER_SECONDS = 60
 TURN_TIMERS: Dict[int, Dict[str, Any]] = {}
 TURN_EPOCH: Dict[int, int] = {}
@@ -1649,6 +1649,7 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
                     }
                 }
             
+            
             # En cualquier otro caso de 1 carta => evento normal
             return await play_event_logic(player_id, game_id, card_ids[0], db)
 
@@ -1670,6 +1671,391 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al jugar la carta: {str(e)}",
+        )
+
+async def play_devious_blackmailed(from_player_id: int, to_player_id: int, game_id: int, card_id: int, db) -> Dict:
+    """
+    Devious: Blackmailed (desc '26').
+    El objetivo (to_player_id) elige uno de sus secretos y se lo muestra SOLO al jugador from_player_id.
+    No se revela el secreto (no cambia la DB del secreto).
+    Flujo:
+      1) Validar game, jugadores y carta devious en mano del actor (from_player_id).
+      2) Descartar la devious (registrar en Deck) y notificar 'jugador_descarta'.
+      3) Preparar lista de secretos NO revelados del objetivo.
+      4) Guardar estado en memoria BLACKMAILED_STATE[game_id] = {from, to, event_card_id}.
+      5) event_active = "blackmailed_choose_secret".
+      6) Broadcast 'elegir_secreto_evento' dirigido al objetivo (actor_player_id = to_player_id).
+      7) Retorna payload de control.
+    """
+    try:
+        # Validar partida y jugadores
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+        actor = (
+            db.query(Player)
+            .filter(Player.player_id == from_player_id, Player.game_id == game_id)
+            .first()
+        )
+        target = (
+            db.query(Player)
+            .filter(Player.player_id == to_player_id, Player.game_id == game_id)
+            .first()
+        )
+        if not actor or not target:
+            raise HTTPException(status_code=404, detail="Jugador(es) no encontrado(s)")
+
+        # Validar carta devious '26' en mano del actor
+        devious_card = (
+            db.query(Card)
+            .filter(
+                Card.card_id == card_id,
+                Card.game_id == game_id,
+                Card.player_id == to_player_id,
+                Card.discarded.is_(False),
+                Card.card_type == "devious",
+            )
+            .first()
+        )
+        if not devious_card:
+            raise HTTPException(status_code=404, detail="Carta devious no encontrada en mano del actor")
+
+        # Secretos NO revelados del objetivo (tiene sentido que sean no revelados)
+        secrets_q = (
+            db.query(Secret)
+            .filter(
+                Secret.game_id == game_id,
+                Secret.player_id == to_player_id,
+                Secret.revealed.is_(False),
+            )
+            .all()
+        )
+        if not secrets_q:
+            raise HTTPException(status_code=400, detail="El jugador objetivo no tiene secretos no revelados")
+
+        # Descartar la devious y registrar en Deck
+        max_pos = (
+            db.query(Deck.position_discard)
+            .filter(Deck.game_id == game_id)
+            .order_by(Deck.position_discard.desc())
+            .first()
+        )
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        deck_row = (
+            db.query(Deck)
+            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
+            .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
+            .first()
+        )
+        # Marcar carta como descartada
+        devious_card.discarded = True
+        devious_card.player_id = None
+        if deck_row:
+            deck_row.discarded = True
+            deck_row.position_regular = None
+            deck_row.position_draft = None
+            deck_row.draft = False
+            deck_row.taken = False
+            deck_row.position_discard = next_pos
+        else:
+            db.add(
+                Deck(
+                    game_id=game_id,
+                    card_id=card_id,
+                    discarded=True,
+                    position_discard=next_pos,
+                )
+            )
+        db.flush()
+
+        # Mano del actor después del descarte (para payload)
+        actor_hand_cards = (
+            db.query(Card)
+            .filter(
+                Card.game_id == game_id,
+                Card.player_id == from_player_id,
+                Card.discarded.is_(False),
+            )
+            .all()
+        )
+        actor_remaining_hand = [
+            {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+            for c in actor_hand_cards
+        ]
+        # Descartes para payload
+        discarded_cards_all = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(Deck.game_id == game_id, Deck.discarded.is_(True), Deck.position_discard.isnot(None))
+            .order_by(Deck.position_discard.asc())
+            .all()
+        )
+        discarded_cards_payload = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description,
+            }
+            for card in discarded_cards_all
+        ]
+        await manager.broadcast(
+            {
+                "titulo": "jugador_descarta",
+                "datos": {
+                    "player_id": from_player_id,
+                    "game_id": game_id,
+                    "discarded_cards": discarded_cards_payload,
+                    "remaining_hand": actor_remaining_hand,
+                },
+            },
+            str(game_id),
+        )
+
+        # Guardar estado del evento (para saber a quién mostrar en privado)
+        BLACKMAILED_STATE[game_id] = {
+            "from_player_id": from_player_id,
+            "to_player_id": to_player_id,
+            "event_card_id": card_id,
+        }
+
+        # Preparar secretos del objetivo para que él elija
+        secrets_payload = [
+            {
+                "secret_id": s.secret_id,
+                "description": s.description,
+                "player_id": s.player_id,
+                "revealed": s.revealed,
+            }
+            for s in secrets_q
+        ]
+
+        # Marcar evento activo
+        game.event_active = "blackmailed_choose_secret"
+        db.commit()
+
+        # Enviar al objetivo el cuadro de selección (actor_player_id = to_player_id)
+        await manager.broadcast(
+            {
+                "titulo": "elegir_secreto_evento",
+                "datos": {
+                    "game_id": game_id,
+                    "event_name": game.event_active,
+                    "actor_player_id": to_player_id,
+                    "event_card_id": card_id,
+                    "secrets": secrets_payload,
+                },
+            },
+            str(game_id),
+        )
+
+        return {
+            "event_name": "blackmailed",
+            "message": "El jugador objetivo debe elegir un secreto para mostrar en privado",
+            "additional_data": {
+                "target_player_id": to_player_id,
+                "event_card_id": card_id,
+                "available_secret_ids": [s["secret_id"] for s in secrets_payload],
+            },
+            "game_id": game_id,
+            "player_id": from_player_id,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error en Blackmailed: {str(e)}")
+
+
+async def play_devious_social_faux_pas(to_player_id: int, game_id: int, card_id: int, db) -> Dict:
+    """
+    Fuerza al jugador objetivo (to_player_id) a revelar uno de sus secretos (a elección).
+    Flujo:
+      1. Validar partida y carta devious en mano de su dueño.
+      2. Descartar la carta devious (registrar en Deck).
+      3. Preparar lista de secretos NO revelados del objetivo.
+      4. Marcar game.event_active = "social_faux_pas_choose_secret".
+      5. Broadcast 'elegir_secreto_evento' para que SOLO el objetivo elija.
+      6. Retornar payload de control.
+    Luego el objetivo llama /elegir_secreto_evento -> robar_secreto_event_logic para revelar.
+    """
+    try:
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+        # Carta devious (description '27') en mano de su dueño (actor)
+        devious_card = (
+            db.query(Card)
+            .filter(
+                Card.card_id == card_id,
+                Card.game_id == game_id,
+                Card.discarded.is_(False),
+                Card.card_type == "devious",
+            )
+            .first()
+        )
+        if not devious_card:
+            raise HTTPException(status_code=404, detail="Carta devious no encontrada")
+
+        actor_player_id = devious_card.player_id
+        if actor_player_id is None:
+            raise HTTPException(status_code=400, detail="Carta devious no está en mano de un jugador")
+
+        # Secretos NO revelados del objetivo
+        unrevealed_secrets = (
+            db.query(Secret)
+            .filter(
+                Secret.game_id == game_id,
+                Secret.player_id == to_player_id,
+                Secret.revealed.is_(False),
+            )
+            .all()
+        )
+        if not unrevealed_secrets:
+            raise HTTPException(
+                status_code=400,
+                detail="El jugador objetivo no tiene secretos para revelar",
+            )
+
+        # Descartar la carta devious
+        max_pos = (
+            db.query(Deck.position_discard)
+            .filter(Deck.game_id == game_id)
+            .order_by(Deck.position_discard.desc())
+            .first()
+        )
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        devious_deck_row = (
+            db.query(Deck)
+            .filter(Deck.game_id == game_id, Deck.card_id == card_id)
+            .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
+            .first()
+        )
+        devious_card.discarded = True
+        devious_card.player_id = None
+        if devious_deck_row:
+            devious_deck_row.discarded = True
+            devious_deck_row.position_regular = None
+            devious_deck_row.position_draft = None
+            devious_deck_row.draft = False
+            devious_deck_row.taken = False
+            devious_deck_row.position_discard = next_pos
+        else:
+            db.add(
+                Deck(
+                    game_id=game_id,
+                    card_id=card_id,
+                    discarded=True,
+                    position_discard=next_pos,
+                )
+            )
+        db.flush()
+
+        # Mano del actor después del descarte
+        actor_hand_cards = (
+            db.query(Card)
+            .filter(
+                Card.game_id == game_id,
+                Card.player_id == actor_player_id,
+                Card.discarded.is_(False),
+            )
+            .all()
+        )
+        actor_remaining_hand = [
+            {
+                "card_id": c.card_id,
+                "card_type": c.card_type,
+                "description": c.description,
+            }
+            for c in actor_hand_cards
+        ]
+
+        # Broadcast del descarte (reusa formato existente)
+        discarded_cards_all = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded == True,
+                Deck.position_discard.isnot(None),
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+        )
+        discarded_cards_payload = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description,
+            }
+            for card in discarded_cards_all
+        ]
+        await manager.broadcast(
+            {
+                "titulo": "jugador_descarta",
+                "datos": {
+                    "player_id": actor_player_id,
+                    "game_id": game_id,
+                    "discarded_cards": discarded_cards_payload,
+                    "remaining_hand": actor_remaining_hand,
+                },
+            },
+            str(game_id),
+        )
+
+        # Preparar secretos del objetivo para elegir (solo los suyos)
+        secrets_payload = [
+            {
+                "secret_id": s.secret_id,
+                "description": s.description,
+                "player_id": s.player_id,
+                "revealed": s.revealed,
+            }
+            for s in unrevealed_secrets
+        ]
+
+        # Marcar evento activo específico
+        game.event_active = "social_faux_pas_choose_secret"
+        db.commit()
+
+        # Broadcast para selección de secreto (actor_player_id = objetivo que debe elegir)
+        await manager.broadcast(
+            {
+                "titulo": "elegir_secreto_evento",
+                "datos": {
+                    "game_id": game_id,
+                    "event_name": game.event_active,
+                    "actor_player_id": to_player_id,      # el que debe elegir
+                    "event_card_id": card_id,
+                    "secrets": secrets_payload,
+                },
+            },
+            str(game_id),
+        )
+
+        return {
+            "event_name": "social_faux_pas",
+            "message": "Jugador objetivo debe elegir un secreto para revelar",
+            "additional_data": {
+                "target_player_id": to_player_id,
+                "secrets": [s["secret_id"] for s in secrets_payload],
+                "event_card_id": card_id,
+            },
+            "game_id": game_id,
+            "player_id": actor_player_id,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error en social_faux_pas: {str(e)}",
         )
 
 # gestor de detectives
@@ -4349,13 +4735,7 @@ async def enviar_carta_logic(send_data: Dict, db) -> Dict:
         is_devious = (card.card_type == "devious")
 
         # Mover carta
-        if is_devious:
-            # Quitar del emisor y NO agregar al receptor
-            card.player_id = None
-            # Mantener no descartada; solo sale de la mano del emisor
-        else:
-            # Transferencia normal
-            card.player_id = to_player_id
+        card.player_id = to_player_id
 
         db.commit()
 
@@ -4454,18 +4834,37 @@ async def enviar_carta_logic(send_data: Dict, db) -> Dict:
 
         # Broadcast del envío
         titulo = "carta_devious_enviada" if is_devious else "carta_enviada"
-        await manager.broadcast({
-            "titulo": titulo,
-            "datos": {
-                "game_id": game_id,
-                "from_player_id": from_player_id,
-                "to_player_id": to_player_id,
-                "card_id": card_id,
-                "is_devious": is_devious,
-                "from_player_hand": from_hand_payload,
-                "to_player_hand": to_hand_payload
-            }
-        }, str(game_id))
+        if titulo == "carta_devious_enviada":
+            await manager.broadcast({
+                "titulo": titulo,
+                "datos": {
+                    "game_id": game_id,
+                    "from_player_id": from_player_id,
+                    "to_player_id": to_player_id,
+                    "card_id": card_id,
+                    "is_devious": is_devious,
+                    "to_player_hand": to_hand_payload
+                }
+            }, str(game_id))
+
+            if card.description == "26":
+                return await play_devious_blackmailed(from_player_id, to_player_id, game_id, card_id, db)
+            elif card.description == "27":
+                return await play_devious_social_faux_pas(to_player_id, game_id, card_id, db)
+            
+        else:
+            await manager.broadcast({
+                "titulo": titulo,
+                "datos": {
+                    "game_id": game_id,
+                    "from_player_id": from_player_id,
+                    "to_player_id": to_player_id,
+                    "card_id": card_id,
+                    "is_devious": is_devious,
+                    "from_player_hand": from_hand_payload,
+                    "to_player_hand": to_hand_payload
+                }
+            }, str(game_id))
 
         return {
             "game_id": game_id,
@@ -4801,6 +5200,126 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
             raise HTTPException(status_code=404, detail="Partida no encontrada")
 
         event_name = game.event_active
+        
+        # Devious: Blackmailed -> mostrar en privado al from_player_id (sin revelar)
+        if event_name == "blackmailed_choose_secret":
+            state = BLACKMAILED_STATE.get(game_id)
+            if not state:
+                raise HTTPException(status_code=400, detail="Estado de Blackmailed no encontrado")
+
+            from_player_id = state.get("from_player_id")
+            to_player_expected = state.get("to_player_id")
+            if to_player_expected != player_id:
+                raise HTTPException(status_code=400, detail="Solo el jugador objetivo puede elegir el secreto")
+
+            # Validar que el secreto sea del jugador objetivo (no importa si está revelado, pero mejor no revelado)
+            secret = (
+                db.query(Secret)
+                .filter(
+                    Secret.secret_id == secret_id,
+                    Secret.game_id == game_id,
+                    Secret.player_id == player_id,
+                )
+                .first()
+            )
+            if not secret:
+                raise HTTPException(status_code=404, detail="Secreto no válido para este jugador")
+
+            # NO cambiar revealed ni reasignar; solo mostrar en privado
+            secret_data = {
+                "secret_id": secret.secret_id,
+                "description": secret.description,
+                "player_id": secret.player_id,
+                "revealed": bool(secret.revealed),
+            }
+
+            # Enviar a toda la sala pero con actor_player_id = from_player_id
+            # El front debe mostrarlo solo al actor indicado.
+            await manager.broadcast(
+                {
+                    "titulo": "mostrar_secreto",
+                    "datos": {
+                        "game_id": game_id,
+                        "actor_player_id": from_player_id,
+                        "target_player_id": player_id,
+                        "secret": secret_data,
+                    },
+                },
+                str(game_id),
+            )
+
+            # Cerrar evento y limpiar estado
+            game.event_active = None
+            db.commit()
+            try:
+                BLACKMAILED_STATE.pop(game_id, None)
+            except Exception:
+                pass
+
+            return {
+                "message": "Secreto mostrado en privado por Blackmailed",
+                "event_executed": "blackmailed_peek",
+                "game_id": game_id,
+                "player_id": player_id,
+                "seen_by": from_player_id,
+                "secret_id": secret_id,
+            }
+
+        
+        # Nuevo flujo: devious social faux pas (objetivo revela uno de sus secretos no revelados)
+        if event_name == "social_faux_pas_choose_secret":
+            secret = (
+                db.query(Secret)
+                .filter(
+                    Secret.secret_id == secret_id,
+                    Secret.game_id == game_id,
+                    Secret.player_id == player_id,
+                    Secret.revealed.is_(False),
+                )
+                .first()
+            )
+            if not secret:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Secreto no válido para revelar (ya revelado o no pertenece al jugador)",
+                )
+
+            secret.revealed = True
+            db.commit()
+
+            # Revelar asesino si corresponde
+            if secret.description == "3":
+                await revelar_asesino_logic(db, game_id, manager)
+
+            await manager.broadcast(
+                {
+                    "titulo": "revelar_secreto",
+                    "datos": {
+                        "message": "Secreto revelado por efecto de carta devious",
+                        "game_id": game_id,
+                        "secret_id": secret.secret_id,
+                        "target_player_id": secret.player_id,
+                        "secreto_revelado": secret.revealed,
+                        "event_name": event_name,
+                    },
+                },
+                str(game_id),
+            )
+
+            # Actualizar desgracia social
+            await _broadcast_social_disgrace(db, game_id, [secret.player_id])
+
+            # Limpiar evento activo
+            game.event_active = None
+            db.commit()
+
+            return {
+                "message": "Secreto revelado (social_faux_pas)",
+                "event_executed": "social_faux_pas_reveal",
+                "game_id": game_id,
+                "player_id": player_id,
+                "secret_id": secret_id,
+            }
 
         if event_name == "point_your_suspicions_choose_secret":
             # El ganador debe revelar un secreto propio no revelado

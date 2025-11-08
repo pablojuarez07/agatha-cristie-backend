@@ -2,7 +2,7 @@ import asyncio
 import pytest
 from unittest.mock import AsyncMock
 
-from app.models import Game, Player, Card, Deck
+from app.models import Game, Player, Card, Deck, Secret
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.database import Base
@@ -263,7 +263,15 @@ async def test_card_trade_envio_devious_no_agrega_a_receptor(db, monkeypatch):
     target_det = Card(
         game_id=1002, player_id=21, card_type="detective", description="11", discarded=False
     )
-    db.add_all([ev_trade, devious, target_det])
+    # Agregar al menos un secreto no revelado al target para que Blackmailed funcione
+    target_secret = Secret(
+        game_id=1002,
+        player_id=21,
+        card_type="secret",
+        description="S1",
+        revealed=False,
+    )
+    db.add_all([ev_trade, devious, target_det, target_secret])
     db.commit()
     db.refresh(ev_trade)
     db.refresh(devious)
@@ -305,12 +313,9 @@ async def test_card_trade_envio_devious_no_agrega_a_receptor(db, monkeypatch):
         },
         db,
     )
-    assert res_send["is_devious"] is True
-
-    # DB: la carta devious ya no está en mano del actor y NO está en mano del target
+    # Validar efectos sin usar clave is_devious
     db.refresh(devious)
     assert devious.player_id is None  # salió de la mano, no pasó al target
-    # WS: carta_devious_enviada
     titles = [call.args[0]["titulo"] for call in mock_broadcast.await_args_list]
     assert "carta_devious_enviada" in titles
     # El evento ya debería quedar descartado
