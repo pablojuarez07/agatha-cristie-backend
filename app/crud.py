@@ -646,6 +646,7 @@ async def abandon_game_logic(player_id: int, ws_id: str, db) -> Dict:
                 "datos": {
                     "game_id": game_id,
                     "exit_player_id": player_id,
+                    "exit_player_name": player.name,
                     "player_count": remaining,
                     "message": "Un jugador ha abandonado el lobby.",
                 },
