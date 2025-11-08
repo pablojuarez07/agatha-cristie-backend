@@ -1591,7 +1591,7 @@ async def play_card_logic(play_data: Dict, db) -> Dict:
                 
                 if description == "15":
                     # Ariadne: solo sets de OTROS jugadores
-                    set_list = db.query(Sets).filter(Sets.player_id != player_id, Sets.status == "played").all()
+                    set_list = db.query(Sets).filter(Sets.status == "played").all()
                 else:
                     # Otras cartas detective: solo sets PROPIOS que sean compatibles
                     player_sets = db.query(Sets).filter(Sets.player_id == player_id, Sets.status == "played").all()
