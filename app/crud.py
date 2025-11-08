@@ -777,7 +777,7 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
         ]
         for ev_card in early_event_cards:
             # Ejecuta el evento: mueve 6 del mazo regular al descarte y elimina la carta del juego
-            await play_early_train_to_paddington(
+            await play_event_logic(
                 player_id, game_id, ev_card.card_id, db
             )
 
