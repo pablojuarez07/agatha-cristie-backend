@@ -2561,11 +2561,9 @@ async def choose_set_event_logic(choose_data: Dict, db) -> Dict:
                 if desc == "14":
                     raise HTTPException(status_code=400, detail="Harley Quin no puede agregarse a sets existentes")
 
-                if desc == "15":
-                    if detective_set.player_id == player_id:
-                        raise HTTPException(status_code=400, detail="Ariadne solo puede agregarse a sets de otro jugador")
-
-                else:
+                # Permitir Ariadne (15) en cualquier set disponible en la mesa (sin restricciones de dueño ni match)
+                if desc != "15":
+                    # Para otras cartas detective, mantener restricciones originales
                     if detective_set.player_id != player_id:
                         raise HTTPException(status_code=400, detail="Solo puedes extender tus propios sets con cartas originales")
                     set_code = str(detective_set.detective_type)

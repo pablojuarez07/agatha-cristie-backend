@@ -273,25 +273,47 @@ async def test_add_card_to_set_error_mismatch_detective(mock_db):
     assert exc_info.value.status_code == 400
     assert "no coincide" in exc_info.value.detail
 
-
 @pytest.mark.asyncio
-async def test_add_card_to_set_error_ariadne_on_own_set(mock_db):
-    """Ariadne ('15') solo en sets de otro jugador => 400 si es propio"""
+async def test_add_card_to_set_success_ariadne_own_set(mock_db):
+    """
+    Nuevo comportamiento: Ariadne ('15') puede agregarse también a un set propio.
+    Debe:
+    - actualizar el set
+    - emitir elegir_secreto_set con action_name 'elegir_secreto_ariadne'
+    - target_player_id == owner del set (mismo jugador)
+    """
     choose_data = {"player_id": 1, "game_id": 1, "set_id": 101, "card_id": 208, "event_type": "add_card_to_set"}
 
     mock_game = MagicMock(game_id=1, turn_player_id=1)
     mock_set = MagicMock(set_id=101, game_id=1, player_id=1, status="played", detective_type="11")
     mock_card = MagicMock(card_id=208, player_id=1, game_id=1, card_type="detective", description="15", discarded=False)
+    mock_deck_row = MagicMock()
+    sc1 = MagicMock(card_id=208)
+    card_in_set = MagicMock(card_id=208, description="15", card_type="detective")
+    s1 = MagicMock(secret_id=801, description="S1", player_id=1, revealed=False)
 
     q_game = MagicMock(); q_game.filter.return_value.first.return_value = mock_game
     q_set = MagicMock(); q_set.filter.return_value.first.return_value = mock_set
     q_card = MagicMock(); q_card.filter.return_value.first.return_value = mock_card
-    mock_db.query.side_effect = [q_game, q_set, q_card]
+    q_deck = MagicMock(); q_deck.filter.return_value.order_by.return_value.first.return_value = mock_deck_row
+    q_setcards = MagicMock(); q_setcards.filter.return_value.all.return_value = [sc1]
+    q_cards = MagicMock(); q_cards.filter.return_value.all.return_value = [card_in_set]
+    q_secrets = MagicMock(); q_secrets.filter.return_value.all.return_value = [s1]
+    q_remaining = MagicMock(); q_remaining.filter.return_value.all.return_value = []
 
-    with pytest.raises(HTTPException) as exc_info:
-        await choose_set_event_logic(choose_data, mock_db)
-    assert exc_info.value.status_code == 400
-    assert "Ariadne" in exc_info.value.detail
+    mock_db.query.side_effect = [q_game, q_set, q_card, q_deck, q_setcards, q_cards, q_secrets, q_remaining]
+
+    with patch('app.crud.manager.broadcast', new_callable=AsyncMock) as mock_broadcast, \
+         patch('app.crud.jsonable_encoder', side_effect=lambda x: x):
+        res = await choose_set_event_logic(choose_data, mock_db)
+
+    assert res["event_executed"] == "detective_set_extended"
+    assert mock_broadcast.await_count == 2
+    second = mock_broadcast.await_args_list[1].args[0]
+    assert second["titulo"] == "elegir_secreto_set"
+    assert second["datos"]["action_name"] == "elegir_secreto_ariadne"
+    assert second["datos"]["target_player_id"] == 1
+
 
 
 @pytest.mark.asyncio
