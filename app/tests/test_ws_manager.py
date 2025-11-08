@@ -8,8 +8,6 @@ from app.models import Game, Player, Secret, Sets, SetCards, Card
 from app.api.websocket.manager import ConnectionManager
 from app.api.websocket import reconnect as reconnect_mod
 
-
-# --------- Dummies de WebSocket ---------
 class FakeWebSocket:
     def __init__(self, name="ws"):
         self.name = name
@@ -90,7 +88,7 @@ async def test_manager_connect_setgame_broadcast_send_disconnect():
     assert ws2.sent_json[0]["titulo"] == "websocket id"
     assert isinstance(ws1_id, str) and isinstance(ws2_id, str)
 
-    # set_game y broadcast (string global + dict por sala → serializado a texto)
+    # set_game y broadcast
     m.set_game(ws1_id, "G1")
     m.set_game(ws2_id, "G2")
     await m.broadcast("hola a todos")           # global
