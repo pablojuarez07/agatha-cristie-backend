@@ -6046,25 +6046,25 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
                     detail="Secreto no válido para revelar en Point Your Suspicions",
                 )
 
-            # Revelar y descartar la carta del evento original
+            # Revelar y opcionalmente anunciar asesino
             secret.revealed = True
             db.flush()
-            
             if secret.description == "3":
                 await revelar_asesino_logic(db, game_id, manager)
 
-            # Obtener y descartar la carta 25 (event_card_id viene del estado)
+            # Tomar datos del estado de votación
             state = POINT_VOTE_STATE.get(game_id, {})
+            initiator_id = state.get("initiator_id")
             ev_id = state.get("event_card_id") or event_card_id
+
+            # Descartar la carta 25 del iniciador
             if ev_id:
                 try:
                     await _discard_event_card(game_id, ev_id, db)
                 except Exception:
                     pass
-                
-            updated_hand = get_player_hand_logic(player_id, game_id, db)
 
-            # Obtener todas las cartas descartadas del jugador desde la base de datos
+            # Estado del descarte (global)
             discarded_cards = (
                 db.query(Card)
                 .join(Deck, Card.card_id == Deck.card_id)
@@ -6076,7 +6076,6 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
                 .order_by(Deck.position_discard.asc())
                 .all()
             )
-
             discarded_cards_serializable = [
                 {
                     "card_id": card.card_id,
@@ -6087,23 +6086,7 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
                 for card in discarded_cards
             ]
 
-            await manager.broadcast(
-                {
-                    "titulo": "jugador_descarta",
-                    "datos": {
-                        "player_id": player_id,
-                        "game_id": game_id,
-                        "discarded_cards": discarded_cards_serializable,
-                        "remaining_hand": updated_hand["hand"],
-                    },
-                },
-                str(game_id),
-            )
-
-            # Terminar evento
-            game.event_active = None
-            db.commit()
-
+            # Broadcast: revelar secreto del ganador
             await manager.broadcast(
                 {
                     "titulo": "revelar_secreto",
@@ -6118,8 +6101,40 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
                 str(game_id),
             )
 
-            # Actualizar desgracia social
+            # Actualizar desgracia social del ganador
             await _broadcast_social_disgrace(db, game_id, [secret.player_id])
+
+            # Cerrar evento
+            game.event_active = None
+            db.commit()
+
+            # Broadcast final: el iniciador descarta la carta 25 (jugador_descarta)
+            if initiator_id is not None:
+                initiator_hand_cards = (
+                    db.query(Card)
+                    .filter(
+                        Card.game_id == game_id,
+                        Card.player_id == initiator_id,
+                        Card.discarded.is_(False),
+                    )
+                    .all()
+                )
+                initiator_remaining_hand = [
+                    {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+                    for c in initiator_hand_cards
+                ]
+                await manager.broadcast(
+                    {
+                        "titulo": "jugador_descarta",
+                        "datos": {
+                            "player_id": initiator_id,
+                            "game_id": game_id,
+                            "discarded_cards": discarded_cards_serializable,
+                            "remaining_hand": initiator_remaining_hand,
+                        },
+                    },
+                    str(game_id),
+                )
 
             # Limpiar estado de la votación
             if game_id in POINT_VOTE_STATE:
