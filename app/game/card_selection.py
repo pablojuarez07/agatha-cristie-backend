@@ -370,6 +370,9 @@ class CardSelectionService:
         """
         actor_hand = await self._get_player_hand_dicts(game_id, actor_id)
         target_hand = await self._get_player_hand_dicts(game_id, target_id)
+        # Excluir la carta de evento de las manos mostradas
+        actor_hand = [c for c in actor_hand if c["card_id"] != event_card_id]
+        target_hand = [c for c in target_hand if c["card_id"] != event_card_id]
         pairs = [
             {"from_player_id": actor_id, "to_player_id": target_id},
             {"from_player_id": target_id, "to_player_id": actor_id}
