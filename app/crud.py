@@ -166,6 +166,51 @@ def get_game_started_logic(game_id: int, db) -> Dict:
         murderer = next((p for p in players if p.murderer), None)
         accomplice = next((p for p in players if p.accomplice), None)
 
+        # Recolectar todos los sets de la partida, agrupados por jugador,
+        # con las cartas (descripciones) que pertenecen a cada set.
+        # Estructura final: sets_by_player = { player_id: [ { set_id, status, player_id, cards: [ {card_id, description, card_type} ] } ] }
+        sets_by_player: Dict[int, list] = {}
+        try:
+            # 1) Leer todos los sets del juego
+            all_sets = (
+                db.query(Sets)
+                .filter(Sets.game_id == game_id)
+                .all()
+            )
+
+            # 2) Mapear sets básicos por id y por jugador
+            sets_map: Dict[int, Dict[str, Any]] = {}
+            for s in all_sets:
+                sets_map[s.set_id] = {
+                    "set_id": s.set_id,
+                    "player_id": s.player_id,
+                    "status": getattr(s, "status", None),
+                    "cards": [],
+                }
+                if s.player_id is not None:
+                    sets_by_player.setdefault(s.player_id, []).append(sets_map[s.set_id])
+
+            if sets_map:
+                # 3) Leer todas las cartas de los sets y unir con Card para obtener descripción
+                set_ids = list(sets_map.keys())
+                rows = (
+                    db.query(SetCards, Card)
+                    .join(Card, Card.card_id == SetCards.card_id)
+                    .filter(SetCards.game_id == game_id, SetCards.set_id.in_(set_ids))
+                    .all()
+                )
+                for sc, c in rows:
+                    entry = {
+                        "card_id": c.card_id,
+                        "description": c.description,
+                        "card_type": c.card_type,
+                    }
+                    if sc.set_id in sets_map:
+                        sets_map[sc.set_id]["cards"].append(entry)
+        except Exception:
+            # En caso de cualquier problema, no bloquear la respuesta principal
+            sets_by_player = {}
+
         # Leer draft ya creado (si existe) y devolverlo al front
         draft_cards: list[dict] = []
         try:
@@ -205,6 +250,7 @@ def get_game_started_logic(game_id: int, db) -> Dict:
             "players": players_info,
             "remaining_cards": remaining_cards,
             "draft_cards": draft_cards,
+            "sets_by_player": sets_by_player,
         }
 
     except HTTPException:
