@@ -226,3 +226,11 @@ async def abandonar_partida(
         raise he
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error en abandonar_partida: {str(e)}")
+
+@router.put("/jugar_not_so_fast", response_model=dict, status_code=status.HTTP_200_OK)
+async def jugar_not_so_fast(body: NotSoFastPlayRequest, db: db_dependency):
+    return await play_not_so_fast_logic(body.model_dump(), db)
+
+@router.put("/confirmar_evento", response_model=dict, status_code=status.HTTP_200_OK)
+async def confirmar_evento(body: ConfirmEventEffectRequest, db: db_dependency):
+    return await confirmar_evento_logic(body.model_dump(), db)

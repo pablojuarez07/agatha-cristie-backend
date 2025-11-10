@@ -1,7 +1,7 @@
 from enum import Enum
 from datetime import date
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from typing import Literal
 
 class GameStateBase(str, Enum):
@@ -206,6 +206,43 @@ class RobarDraftRequest(BaseModel):
     game_id: int
     player_id: int
     card_id: int
+
+class NotSoFastPlayRequest(BaseModel):
+    """
+    Request para jugar 'Not So Fast' y cancelar un efecto.
+    - effect_type:
+        - 'event': requiere event_code y actor_player_id (event_card_id opcional)
+        - 'detective_set': requiere set_id (detective_type opcional)
+    """
+    game_id: int
+    player_id: int                   # quien juega Not So Fast
+    effect_type: Literal["event", "detective_set"]
+
+    # Campos para effect_type == "event"
+    actor_player_id: Optional[int] = None
+    event_card_id: Optional[int] = None
+
+    # Campos para effect_type == "detective_set"
+    set_id: Optional[int] = None
+
+    @model_validator(mode="after")
+    def _validate_conditional_fields(self):
+        if self.effect_type == "event":
+            if self.actor_player_id is None:
+                raise ValueError("Para effect_type='event' se requiere actor_player_id")
+        elif self.effect_type == "detective_set":
+            if self.set_id is None:
+                raise ValueError("Para effect_type='detective_set' se requiere set_id")
+        return self
+
+class ConfirmEventEffectRequest(BaseModel):
+    """
+    Confirmación de que no se jugará Not So Fast y se debe aplicar el efecto original.
+    Solo para eventos.
+    """
+    game_id: int
+    player_id: int            # actor que jugó la carta de evento
+    event_card_id: int        # id de la carta de evento en mano del actor
     
 class ElegirDireccionEventRequest(BaseModel):
     game_id: int

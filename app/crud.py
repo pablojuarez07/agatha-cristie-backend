@@ -832,7 +832,7 @@ async def discard_cards_logic(discard_data: Dict, db) -> Dict:
         ]
         for ev_card in early_event_cards:
             # Ejecuta el evento: mueve 6 del mazo regular al descarte y elimina la carta del juego
-            await play_early_train_to_paddington(
+            await play_event_logic(
                 player_id, game_id, ev_card.card_id, db
             )
 
@@ -2396,7 +2396,6 @@ async def _create_detective_set_logic(
             },
             str(game_id),
         )
-
         try:
             await manager.broadcast(jsonable_encoder(ws_payload), str(game_id))
         except Exception:
@@ -2479,7 +2478,6 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
             "25": play_point_your_suspicions,
         }
 
-        # Obtener el handler según la descripción
         handler = event_handlers.get(card.description)
 
         if not handler:
@@ -2487,17 +2485,68 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Evento no encontrado para la carta con descripción: {card.description}",
             )
+    
+            # Ventana simple para eventos instantáneos (sin timers del backend)
+        event_code = str(card.description)
+        instant_codes = {"23", "24"}
 
-        # Ejecutar el evento específico
+        if event_code in instant_codes:
+            # Si hay al menos un jugador con NSF, marcamos pendiente y devolvemos deadline para que el front maneje la cuenta regresiva
+            try:
+                nsf_rows = (
+                    db.query(Card.player_id)
+                    .filter(
+                        Card.game_id == game_id,
+                        Card.player_id != player_id,
+                        Card.card_type == "not_so_fast",
+                        Card.discarded.is_(False),
+                    )
+                    .distinct()
+                    .all()
+                )
+                nsf_holders = [r[0] for r in nsf_rows]
+            except Exception:
+                nsf_holders = []
+
+            if nsf_holders:
+                game.event_active = f"pending_event:{event_code}"
+                db.commit()
+                
+                await manager.broadcast(
+                    {
+                        "titulo": "evento_pendiente",
+                        "datos": {
+                            "game_id": game_id,
+                            "actor_player_id": player_id,
+                            "event_code": event_code,
+                            "event_card_id": card_id,
+                        },
+                    },
+                    str(game_id),
+                )
+                
+                return {
+                    "message": "Esperando Not So Fast (ventana de gracia)",
+                    "event_executed": "confirm_event_pending",
+                    "game_id": game_id,
+                    "player_id": player_id,
+                    "additional_data": {
+                        "effect_type": "event",
+                        "event_code": event_code,
+                        "event_card_id": card_id,
+                    },
+                }
+
+        
         result = await handler(player_id, game_id, card_id, db)
-
         return {
-            "message": result.get("message", "Carta jugada exitosamente"),
+            "message": result.get("message", "Evento ejecutado"),
             "event_executed": result.get("event_name", handler.__name__),
             "game_id": game_id,
             "player_id": player_id,
             "additional_data": result.get("additional_data", {}),
         }
+
 
     except HTTPException:
         raise
@@ -2507,6 +2556,511 @@ async def play_event_logic(player_id: int, game_id: int, card_id: int, db) -> Di
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al jugar la carta: {str(e)}",
         )
+
+async def confirmar_evento_logic(body: Dict, db) -> Dict:
+    """
+    Confirma que no se jugará Not So Fast y aplica el efecto original.
+    Espera:
+      - effect_type == "event"
+      - game_id, player_id (actor), event_code (str de la desc), event_card_id
+    """
+    try:
+        game_id = int(body["game_id"])
+        player_id = int(body["player_id"])
+        event_card_id = int(body["event_card_id"])
+
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+        # Validar que la carta sigue en mano y obtener el código del evento desde la carta
+        card = (
+            db.query(Card)
+            .filter(
+                Card.card_id == event_card_id,
+                Card.player_id == player_id,
+                Card.game_id == game_id,
+                Card.discarded.is_(False),
+                Card.card_type == "event",
+            )
+            .first()
+        )
+        if not card:
+            raise HTTPException(status_code=404, detail="Carta de evento no válida")
+        event_code = str(card.description)
+
+        # Si hay un pending_event, validar que coincida (sin deadlines en backend)
+        active = game.event_active or ""
+        if active.startswith("pending_event:"):
+            try:
+                parts = active.split(":")
+                if len(parts) != 2:
+                    raise ValueError("formato inválido")
+                active_code = parts[1]
+            except Exception:
+                raise HTTPException(status_code=409, detail="Estado de evento pendiente inválido")
+            if active_code != event_code:
+                raise HTTPException(status_code=409, detail="El evento pendiente no coincide")
+
+        # Mapear handlers y ejecutar
+        event_handlers = {
+            "17": play_cards_off_the_table,
+            "18": play_another_victim,
+            "20": play_look_into_ashes,
+            "22": play_and_then_there_was_one_more,
+            "23": play_delay_murderer_escape,
+            "24": play_early_train_to_paddington,
+        }
+        handler = event_handlers.get(event_code)
+        if not handler:
+            raise HTTPException(status_code=404, detail=f"Evento no encontrado para código {event_code}")
+
+        # Limpiar estado pendiente (si hubiera) y avisar confirmación
+        game.event_active = None
+        db.commit()
+
+        await manager.broadcast(
+            {
+                "titulo": "evento_confirmado",
+                "datos": {
+                    "game_id": game_id,
+                },
+            },
+            str(game_id),
+        )
+
+        result = await handler(player_id, game_id, event_card_id, db)
+        return {
+            "message": result.get("message", "Evento ejecutado"),
+            "event_executed": result.get("event_name", handler.__name__),
+            "game_id": game_id,
+            "player_id": player_id,
+            "additional_data": result.get("additional_data", {}),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al confirmar evento: {str(e)}")
+
+
+async def play_not_so_fast_logic(body: Dict, db) -> Dict:
+    """
+    Jugar Not So Fast para cancelar el efecto de un evento o de un set.
+    Espera:
+      - game_id, player_id (quien juega NSF)
+      - effect_type: "event" | "detective_set"
+      - Si event: event_code (str), actor_player_id (int), event_card_id (opcional)
+      - Si detective_set: set_id (int), detective_type (opcional)
+    """
+    try:
+        game_id = int(body["game_id"])
+        player_id = int(body["player_id"])
+        effect_type = body.get("effect_type")
+
+        game = db.query(Game).filter(Game.game_id == game_id).first()
+        if not game:
+            raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+        # Buscar una carta NSF en mano
+        nsf_card = (
+            db.query(Card)
+            .filter(
+                Card.game_id == game_id,
+                Card.player_id == player_id,
+                Card.discarded.is_(False),
+                Card.card_type == "not_so_fast",
+            )
+            .first()
+        )
+        if not nsf_card:
+            raise HTTPException(status_code=400, detail="No tienes una carta Not So Fast disponible")
+
+        # Descartar la NSF del cancelador
+        max_pos = (
+            db.query(Deck.position_discard)
+            .filter(Deck.game_id == game_id)
+            .order_by(Deck.position_discard.desc())
+            .first()
+        )
+        next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+        nsf_card.player_id = None
+        nsf_card.discarded = True
+        nsf_deck = (
+            db.query(Deck)
+            .filter(Deck.game_id == game_id, Deck.card_id == nsf_card.card_id)
+            .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
+            .first()
+        )
+        if nsf_deck:
+            nsf_deck.position_regular = None
+            nsf_deck.position_draft = None
+            nsf_deck.draft = False
+            nsf_deck.taken = False
+            nsf_deck.discarded = True
+            nsf_deck.position_discard = next_pos
+        else:
+            db.add(
+                Deck(
+                    game_id=game_id,
+                    card_id=nsf_card.card_id,
+                    position_regular=None,
+                    position_discard=next_pos,
+                    discarded=True,
+                    taken=False,
+                    draft=False,
+                )
+            )
+        next_pos += 1
+        
+        db.flush()  # asegurar que las queries vean el estado actualizado
+
+        discarded_cards = (
+            db.query(Card)
+            .join(Deck, Card.card_id == Deck.card_id)
+            .filter(
+                Deck.game_id == game_id,
+                Deck.discarded.is_(True),
+                Deck.position_discard.isnot(None),
+            )
+            .order_by(Deck.position_discard.asc())
+            .all()
+        )
+        discarded_cards_serializable = [
+            {
+                "card_id": card.card_id,
+                "game_id": card.game_id,
+                "card_type": card.card_type,
+                "description": card.description,
+            }
+            for card in discarded_cards
+        ]
+
+        nsf_player_hand_cards = (
+            db.query(Card)
+            .filter(
+                Card.game_id == game_id,
+                Card.player_id == player_id,
+                Card.discarded.is_(False),
+            )
+            .all()
+        )
+        nsf_player_remaining_hand = [
+            {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+            for c in nsf_player_hand_cards
+        ]
+
+        await manager.broadcast(
+            {
+                "titulo": "jugador_descarta",
+                "datos": {
+                    "player_id": player_id,  # jugador que jugó la NSF
+                    "game_id": game_id,
+                    "discarded_cards": discarded_cards_serializable,
+                    "remaining_hand": nsf_player_remaining_hand,
+                },
+            },
+            str(game_id),
+        )
+
+        if effect_type == "event":
+            actor_player_id = int(body["actor_player_id"])
+            event_card_id = body.get("event_card_id")
+
+            active = game.event_active or ""
+            active_code = None
+            is_devious_cancel = False
+            
+            # Estados de ventana cancelables por NSF (no-pending) -> código de evento
+            CANCELABLE_EVENT_STATES = {
+                "look_into_ashes": "20",                         # Look Into The Ashes
+                "Cards off the table": "17",                     # Cards off the table
+                "Another Victim": "18",                          # Another Victim
+                "and_then_there_was_one_more": "22",             # And Then There Was One More (elegir secreto)
+                "and_then_there_was_one_more_choose_player": "22",  # And Then... (elegir jugador)
+                "dead_card_folly": "19",                         # Dead Card Folly (elegir dirección / enviar)
+                "card_trade": "21",                              # Card Trade (elegir jugador / enviar)
+                "point_your_suspicions": "25",                   # PYS (fase de votación)
+                "point_your_suspicions_choose_secret": "25",     # PYS (ganador elige secreto)
+                "social_faux_pas_choose_secret": "27", 
+                # "Early Train To Paddington": "24",             # sigue por pending_event:24
+            }
+            
+            if active.startswith("pending_event:"):
+                try:
+                    active_code = active.split(":")[1]  # ej. "23"
+                except Exception:
+                    raise HTTPException(status_code=409, detail="Estado de evento pendiente inválido")
+            elif active in CANCELABLE_EVENT_STATES:
+                # Permitir cancelar eventos específicos con NSF
+                active_code = CANCELABLE_EVENT_STATES[active]
+                if active == "social_faux_pas_choose_secret":
+                    is_devious_cancel = True
+            else:
+                raise HTTPException(status_code=409, detail="No hay un evento pendiente para cancelar")
+
+            # Descartar carta de evento del actor (por id si viene, o por código)
+            ev = None
+            if not is_devious_cancel:
+                if event_card_id is not None:
+                    ev = (
+                        db.query(Card)
+                        .filter(
+                            Card.card_id == int(event_card_id),
+                            Card.game_id == game_id,
+                            Card.player_id == actor_player_id,
+                            Card.discarded.is_(False),
+                            Card.card_type == "event",
+                        )
+                        .first()
+                    )
+                if not ev:
+                    ev = (
+                        db.query(Card)
+                        .filter(
+                            Card.game_id == game_id,
+                            Card.player_id == actor_player_id,
+                            Card.discarded.is_(False),
+                            Card.card_type == "event",
+                            Card.description == active_code,
+                        )
+                        .first()
+                    )
+                if ev:
+                    ev.player_id = None
+                    ev.discarded = True
+                    deck_row = (
+                        db.query(Deck)
+                        .filter(Deck.game_id == game_id, Deck.card_id == ev.card_id)
+                        .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
+                        .first()
+                    )
+                    if deck_row:
+                        deck_row.position_regular = None
+                        deck_row.position_draft = None
+                        deck_row.draft = False
+                        deck_row.taken = False
+                        deck_row.discarded = True
+                        deck_row.position_discard = next_pos
+                    else:
+                        db.add(
+                            Deck(
+                                game_id=game_id,
+                                card_id=ev.card_id,
+                                position_regular=None,
+                                position_discard=next_pos,
+                                discarded=True,
+                                taken=False,
+                                draft=False,
+                            )
+                        )
+                    next_pos += 1
+
+            # Limpiar evento activo
+            game.event_active = None
+            try:
+                if active_code == "25":
+                    POINT_VOTE_STATE.pop(game_id, None)
+            except Exception:
+                pass
+            db.commit()
+            
+            # Estado del mazo de descarte (global)
+            discarded_cards = (
+                db.query(Card)
+                .join(Deck, Card.card_id == Deck.card_id)
+                .filter(
+                    Deck.game_id == game_id,
+                    Deck.discarded == True,
+                    Deck.position_discard.isnot(None),
+                )
+                .order_by(Deck.position_discard.asc())
+                .all()
+            )
+            discarded_cards_serializable = [
+                {
+                    "card_id": card.card_id,
+                    "game_id": card.game_id,
+                    "card_type": card.card_type,
+                    "description": card.description,
+                }
+                for card in discarded_cards
+            ]
+
+            # Mano del actor del evento (se le quitó la carta de evento)
+            if not is_devious_cancel:
+                event_player_hand_cards = (
+                    db.query(Card)
+                    .filter(
+                        Card.game_id == game_id,
+                        Card.player_id == actor_player_id,
+                        Card.discarded.is_(False),
+                    )
+                    .all()
+                )
+                event_player_remaining_hand = [
+                    {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+                    for c in event_player_hand_cards
+                ]
+                await manager.broadcast(
+                    {
+                        "titulo": "jugador_descarta",
+                        "datos": {
+                            "player_id": actor_player_id,
+                            "game_id": game_id,
+                            "discarded_cards": discarded_cards_serializable,
+                            "remaining_hand": event_player_remaining_hand,
+                        },
+                    },
+                    str(game_id),
+                )
+
+            # Único WS minimalista
+            await manager.broadcast(
+                {"titulo": "not_so_fast_jugada", "datos": {"game_id": game_id, "player_id": player_id}},
+                str(game_id),
+            )
+
+            return {
+                "message": "Evento cancelado por Not So Fast",
+                "event_executed": "not_so_fast",
+                "game_id": game_id,
+                "player_id": player_id,
+                "additional_data": {"effect_type": "event", "event_code": active_code, "actor_player_id": actor_player_id},
+            }
+
+        elif effect_type == "detective_set":
+            set_id = int(body["set_id"])
+            detective_set = (
+                db.query(Sets)
+                .filter(Sets.set_id == set_id, Sets.game_id == game_id)
+                .first()
+            )
+            if not detective_set:
+                raise HTTPException(status_code=404, detail="Set no encontrado")
+
+            detective_code = str(detective_set.detective_type)
+
+            # Validar que el set esté en resolución (recién creado)
+            detective_names = {
+                "7": "Hercule Poirot",
+                "8": "Miss Marple",
+                "9": "Mr Satterthwaite",
+                "10": "Parker Pyne",
+                "11": "Lady Eileen Brent",
+                "12": "Tommy Beresford",
+                "13": "Tuppence Beresford",
+                "12_13": "Tommy & Tuppence Beresford",
+            }
+            expected_active = detective_names.get(detective_code, detective_code)
+
+            game_row = db.query(Game).filter(Game.game_id == game_id).first()
+            if detective_set.status != "complete" or game_row.event_active != expected_active:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Solo puedes cancelar un set recién jugado y aún en resolución",
+                )
+
+            # No cancelable: set conjunto 12_13
+            if detective_code == "12_13":
+                raise HTTPException(status_code=400, detail="El set conjunto Tommy & Tuppence no puede cancelarse con Not So Fast")
+
+            owner_id = detective_set.player_id
+
+            if detective_code == "11":
+                # Devolver cartas a la mano y eliminar set
+                set_cards = db.query(SetCards).filter(SetCards.set_id == detective_set.set_id).all()
+                card_ids = [sc.card_id for sc in set_cards]
+                cards = db.query(Card).filter(Card.card_id.in_(card_ids)).all()
+                for c in cards:
+                    c.player_id = owner_id
+                    c.discarded = False
+                    deck_row = (
+                        db.query(Deck)
+                        .filter(Deck.game_id == game_id, Deck.card_id == c.card_id)
+                        .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
+                        .first()
+                    )
+                    if deck_row:
+                        deck_row.taken = True
+                        deck_row.draft = False
+                        deck_row.discarded = False
+                        deck_row.position_regular = None
+                        deck_row.position_draft = None
+                db.query(SetCards).filter(SetCards.set_id == detective_set.set_id).delete(synchronize_session=False)
+                db.delete(detective_set)
+                db.flush()
+                
+                await manager.broadcast(
+                    {
+                        "titulo": "set_devuelto",
+                        "datos": {
+                            "game_id": game_id,
+                            "removed_set_id": set_id,
+                        },
+                    },
+                    str(game_id),
+                )
+                
+                owner_hand = (
+                    db.query(Card)
+                    .filter(
+                        Card.game_id == game_id,
+                        Card.player_id == owner_id,
+                        Card.discarded.is_(False),
+                    )
+                    .all()
+                )
+                owner_hand_payload = [
+                    {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+                    for c in owner_hand
+                ]
+                await manager.broadcast(
+                    {
+                        "titulo": "jugador_repone",
+                        "datos": {
+                            "game_id": game_id,
+                            "player_id": owner_id,
+                            "new_player_hand": owner_hand_payload,
+                        },
+                    },
+                    str(game_id),
+                )
+            else:
+                # Marcar set como jugado (sin efecto)
+                detective_set.status = "played"
+                db.flush()
+
+            # Cerrar la ventana en curso
+            game_row.event_active = None
+            db.commit()
+
+            # Único WS minimalista
+            await manager.broadcast(
+                {"titulo": "not_so_fast_jugada", "datos": {"game_id": game_id, "player_id": player_id}},
+                str(game_id),
+            )
+
+            return {
+                "message": "Set cancelado por Not So Fast",
+                "event_executed": "not_so_fast",
+                "game_id": game_id,
+                "player_id": player_id,
+                "additional_data": {
+                    "effect_type": "detective_set",
+                    "set_id": set_id,
+                    "detective_type": detective_code,
+                },
+            }
+
+        else:
+            raise HTTPException(status_code=400, detail="effect_type inválido")
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al jugar Not So Fast: {str(e)}")
 
 # FUNCIONES PARA CADA EVENTO
 async def play_delay_murderer_escape(
@@ -3891,7 +4445,7 @@ async def play_look_into_ashes(player_id: int, game_id: int, card_id: int, db) -
         # Usar servicio modular
         card_selection_service = CardSelectionService(db)
         selection_data = await card_selection_service.prepare_card_selection(
-            game_id=game_id, player_id=player_id, event_name="look_into_ashes", limit=5
+            game_id=game_id, player_id=player_id, event_name="look_into_ashes", limit=5, event_card_id=card_id,
         )
         selection_data["event_card_id"] = card_id
 
