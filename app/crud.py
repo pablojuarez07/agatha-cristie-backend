@@ -2367,10 +2367,6 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             if not detective_set:
                 raise HTTPException(status_code=404, detail="Set no encontrado")
 
-            # No permitir cancelar tu propio set
-            if detective_set.player_id == player_id:
-                raise HTTPException(status_code=400, detail="No puedes cancelar tu propio set")
-
             detective_code = str(detective_set.detective_type)
 
             # Validar que el set esté en resolución (recién creado)
@@ -2422,23 +2418,31 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
                 db.query(SetCards).filter(SetCards.set_id == detective_set.set_id).delete(synchronize_session=False)
                 db.delete(detective_set)
                 db.flush()
+                
+                owner_hand = (
+                    db.query(Card)
+                    .filter(
+                        Card.game_id == game_id,
+                        Card.player_id == owner_id,
+                        Card.discarded.is_(False),
+                    )
+                    .all()
+                )
+                owner_hand_payload = [
+                    {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+                    for c in owner_hand
+                ]
                 await manager.broadcast(
                     {
-                        "titulo": "set_devuelto",
+                        "titulo": "jugador_repone",
                         "datos": {
                             "game_id": game_id,
-                            "removed_set_id": set_id,
-                            "detective_type": detective_code,
-                            "returned_cards": [
-                                {
-                                    "card_id": c.card_id,
-                                    "description": c.description,
-                                    "card_type": c.card_type,
-                                }
-                                for c in cards
-                            ],
+                            "player_id": owner_id,
+                            "new_player_hand": owner_hand_payload,
                         },
-                    }, str(game_id))
+                    },
+                    str(game_id),
+                )
             else:
                 # Marcar set como jugado (sin efecto)
                 detective_set.status = "played"
