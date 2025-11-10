@@ -5494,6 +5494,10 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
 
             # Revelar y descartar la carta del evento original
             secret.revealed = True
+            db.flush()
+            
+            if secret.description == "3":
+                await revelar_asesino_logic(db, game_id, manager)
 
             # Obtener y descartar la carta 25 (event_card_id viene del estado)
             state = POINT_VOTE_STATE.get(game_id, {})
@@ -5504,7 +5508,7 @@ async def robar_secreto_event_logic(choose_data: Dict, db) -> Dict:
                 except Exception:
                     pass
                 
-                    updated_hand = get_player_hand_logic(player_id, game_id, db)
+            updated_hand = get_player_hand_logic(player_id, game_id, db)
 
             # Obtener todas las cartas descartadas del jugador desde la base de datos
             discarded_cards = (
