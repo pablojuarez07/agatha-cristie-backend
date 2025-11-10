@@ -2722,6 +2722,7 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
 
             active = game.event_active or ""
             active_code = None
+            is_devious_cancel = False
             
             # Estados de ventana cancelables por NSF (no-pending) -> código de evento
             CANCELABLE_EVENT_STATES = {
@@ -2730,7 +2731,12 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
                 "Another Victim": "18",                          # Another Victim
                 "and_then_there_was_one_more": "22",             # And Then There Was One More (elegir secreto)
                 "and_then_there_was_one_more_choose_player": "22",  # And Then... (elegir jugador)
-                # "Early Train To Paddington": "24",             # opcional, normalmente va por pending_event:24
+                "dead_card_folly": "19",                         # Dead Card Folly (elegir dirección / enviar)
+                "card_trade": "21",                              # Card Trade (elegir jugador / enviar)
+                "point_your_suspicions": "25",                   # PYS (fase de votación)
+                "point_your_suspicions_choose_secret": "25",     # PYS (ganador elige secreto)
+                "social_faux_pas_choose_secret": "27", 
+                # "Early Train To Paddington": "24",             # sigue por pending_event:24
             }
             
             if active.startswith("pending_event:"):
@@ -2741,67 +2747,75 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             elif active in CANCELABLE_EVENT_STATES:
                 # Permitir cancelar eventos específicos con NSF
                 active_code = CANCELABLE_EVENT_STATES[active]
+                if active == "social_faux_pas_choose_secret":
+                    is_devious_cancel = True
             else:
                 raise HTTPException(status_code=409, detail="No hay un evento pendiente para cancelar")
 
             # Descartar carta de evento del actor (por id si viene, o por código)
             ev = None
-            if event_card_id is not None:
-                ev = (
-                    db.query(Card)
-                    .filter(
-                        Card.card_id == int(event_card_id),
-                        Card.game_id == game_id,
-                        Card.player_id == actor_player_id,
-                        Card.discarded.is_(False),
-                        Card.card_type == "event",
-                    )
-                    .first()
-                )
-            if not ev:
-                ev = (
-                    db.query(Card)
-                    .filter(
-                        Card.game_id == game_id,
-                        Card.player_id == actor_player_id,
-                        Card.discarded.is_(False),
-                        Card.card_type == "event",
-                        Card.description == active_code,
-                    )
-                    .first()
-                )
-            if ev:
-                ev.player_id = None
-                ev.discarded = True
-                deck_row = (
-                    db.query(Deck)
-                    .filter(Deck.game_id == game_id, Deck.card_id == ev.card_id)
-                    .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
-                    .first()
-                )
-                if deck_row:
-                    deck_row.position_regular = None
-                    deck_row.position_draft = None
-                    deck_row.draft = False
-                    deck_row.taken = False
-                    deck_row.discarded = True
-                    deck_row.position_discard = next_pos
-                else:
-                    db.add(
-                        Deck(
-                            game_id=game_id,
-                            card_id=ev.card_id,
-                            position_regular=None,
-                            position_discard=next_pos,
-                            discarded=True,
-                            taken=False,
-                            draft=False,
+            if not is_devious_cancel:
+                if event_card_id is not None:
+                    ev = (
+                        db.query(Card)
+                        .filter(
+                            Card.card_id == int(event_card_id),
+                            Card.game_id == game_id,
+                            Card.player_id == actor_player_id,
+                            Card.discarded.is_(False),
+                            Card.card_type == "event",
                         )
+                        .first()
                     )
-                next_pos += 1
+                if not ev:
+                    ev = (
+                        db.query(Card)
+                        .filter(
+                            Card.game_id == game_id,
+                            Card.player_id == actor_player_id,
+                            Card.discarded.is_(False),
+                            Card.card_type == "event",
+                            Card.description == active_code,
+                        )
+                        .first()
+                    )
+                if ev:
+                    ev.player_id = None
+                    ev.discarded = True
+                    deck_row = (
+                        db.query(Deck)
+                        .filter(Deck.game_id == game_id, Deck.card_id == ev.card_id)
+                        .order_by(Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc())
+                        .first()
+                    )
+                    if deck_row:
+                        deck_row.position_regular = None
+                        deck_row.position_draft = None
+                        deck_row.draft = False
+                        deck_row.taken = False
+                        deck_row.discarded = True
+                        deck_row.position_discard = next_pos
+                    else:
+                        db.add(
+                            Deck(
+                                game_id=game_id,
+                                card_id=ev.card_id,
+                                position_regular=None,
+                                position_discard=next_pos,
+                                discarded=True,
+                                taken=False,
+                                draft=False,
+                            )
+                        )
+                    next_pos += 1
 
             # Limpiar evento activo
             game.event_active = None
+            try:
+                if active_code == "25":
+                    POINT_VOTE_STATE.pop(game_id, None)
+            except Exception:
+                pass
             db.commit()
             
             # Estado del mazo de descarte (global)
@@ -2827,33 +2841,32 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
             ]
 
             # Mano del actor del evento (se le quitó la carta de evento)
-            event_player_hand_cards = (
-                db.query(Card)
-                .filter(
-                    Card.game_id == game_id,
-                    Card.player_id == actor_player_id,
-                    Card.discarded.is_(False),
+            if not is_devious_cancel:
+                event_player_hand_cards = (
+                    db.query(Card)
+                    .filter(
+                        Card.game_id == game_id,
+                        Card.player_id == actor_player_id,
+                        Card.discarded.is_(False),
+                    )
+                    .all()
                 )
-                .all()
-            )
-            event_player_remaining_hand = [
-                {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
-                for c in event_player_hand_cards
-            ]
-
-            # WS 1: actualizar mano del actor del evento (se le descartó la carta de evento)
-            await manager.broadcast(
-                {
-                    "titulo": "jugador_descarta",
-                    "datos": {
-                        "player_id": actor_player_id,
-                        "game_id": game_id,
-                        "discarded_cards": discarded_cards_serializable,
-                        "remaining_hand": event_player_remaining_hand,
+                event_player_remaining_hand = [
+                    {"card_id": c.card_id, "card_type": c.card_type, "description": c.description}
+                    for c in event_player_hand_cards
+                ]
+                await manager.broadcast(
+                    {
+                        "titulo": "jugador_descarta",
+                        "datos": {
+                            "player_id": actor_player_id,
+                            "game_id": game_id,
+                            "discarded_cards": discarded_cards_serializable,
+                            "remaining_hand": event_player_remaining_hand,
+                        },
                     },
-                },
-                str(game_id),
-            )
+                    str(game_id),
+                )
 
             # Único WS minimalista
             await manager.broadcast(
