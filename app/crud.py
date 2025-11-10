@@ -4833,6 +4833,7 @@ async def enviar_carta_logic(send_data: Dict, db) -> Dict:
         from_hand_payload = [{"card_id": c.card_id, "card_type": c.card_type, "description": c.description} for c in from_hand]
         to_hand_payload = [{"card_id": c.card_id, "card_type": c.card_type, "description": c.description} for c in to_hand]
         to_player = db.query(Player).filter(Player.player_id == to_player_id).first()
+        from_player = db.query(Player).filter(Player.player_id == from_player_id).first()
     
         # Broadcast del envío
         titulo = "carta_devious_enviada" if is_devious else "carta_enviada"
@@ -4842,6 +4843,7 @@ async def enviar_carta_logic(send_data: Dict, db) -> Dict:
                 "datos": {
                     "game_id": game_id,
                     "from_player_id": from_player_id,
+                    "from_player_name": from_player.name,
                     "to_player_id": to_player_id,
                     "to_player_name": to_player.name,
                     "card_id": card_id,
