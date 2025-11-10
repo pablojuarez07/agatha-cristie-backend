@@ -1017,8 +1017,13 @@ def _get_turn_lock(game_id: int) -> asyncio.Lock:
         TURN_LOCKS[game_id] = lock
     return lock
 
-async def next_turn_logic(game_id: int, db) -> Dict:
-    """Pasa el turno al siguiente jugador según TURN_ORDER y devuelve el nuevo jugador con el turno"""
+async def next_turn_logic(game_id: int, db, auto: bool = False) -> Dict:
+    """Pasa el turno al siguiente jugador.
+    auto=True indica que el pase proviene del cronómetro:
+      - Si mano == 6: descarta 1 carta aleatoria antes de robar.
+      - Si mano <= 5: solo roba hasta tener 6.
+    Siempre termina el turno con exactamente 6 cartas (si el mazo lo permite).
+    """
     # Obtener el juego
     async with _get_turn_lock(game_id):
         prev = TURN_TIMERS.get(game_id, {}).get("task")
@@ -1032,6 +1037,102 @@ async def next_turn_logic(game_id: int, db) -> Dict:
         game = db.query(Game).filter(Game.game_id == game_id).first()
         if not game:
             raise HTTPException(status_code=404, detail="Partida no encontrada")
+        
+        current_player_id = game.turn_player_id
+
+        if auto and game.state == "in_progress" and current_player_id:
+            # Mano actual
+            hand_cards = db.query(Card).filter(
+                Card.game_id == game_id,
+                Card.player_id == current_player_id,
+                Card.discarded.is_(False)
+            ).all()
+            hand_count = len(hand_cards)
+
+            # Caso: no hizo nada (6 cartas) => descartar una al azar
+            if hand_count == 6 and hand_cards:
+                import random
+                to_discard = random.choice(hand_cards)
+
+                # Preparar posición de descarte
+                max_pos = db.query(Deck.position_discard).filter(
+                    Deck.game_id == game_id
+                ).order_by(Deck.position_discard.desc()).first()
+                next_pos = max_pos[0] + 1 if max_pos and max_pos[0] is not None else 1
+
+                # Marcar carta
+                to_discard.discarded = True
+                to_discard.player_id = None
+
+                deck_row = db.query(Deck).filter(
+                    Deck.game_id == game_id, Deck.card_id == to_discard.card_id
+                ).order_by(
+                    Deck.discarded.asc(), Deck.taken.desc(), Deck.deck_id.asc()
+                ).first()
+                if deck_row:
+                    deck_row.position_regular = None
+                    deck_row.position_draft = None
+                    deck_row.draft = False
+                    deck_row.taken = False
+                    deck_row.discarded = True
+                    deck_row.position_discard = next_pos
+                else:
+                    db.add(Deck(
+                        game_id=game_id,
+                        card_id=to_discard.card_id,
+                        position_regular=None,
+                        position_discard=next_pos,
+                        discarded=True,
+                        taken=False,
+                        draft=False
+                    ))
+                db.flush()
+
+                # Payload descarte
+                discarded_cards_all = db.query(Card).join(
+                    Deck, Card.card_id == Deck.card_id
+                ).filter(
+                    Deck.game_id == game_id,
+                    Deck.discarded.is_(True),
+                    Deck.position_discard.isnot(None)
+                ).order_by(Deck.position_discard.asc()).all()
+
+                discarded_payload = [{
+                    "card_id": c.card_id,
+                    "game_id": c.game_id,
+                    "card_type": c.card_type,
+                    "description": c.description
+                } for c in discarded_cards_all]
+
+                remaining_hand = db.query(Card).filter(
+                    Card.game_id == game_id,
+                    Card.player_id == current_player_id,
+                    Card.discarded.is_(False)
+                ).all()
+                remaining_hand_payload = [{
+                    "card_id": c.card_id,
+                    "card_type": c.card_type,
+                    "description": c.description
+                } for c in remaining_hand]
+
+                await manager.broadcast({
+                    "titulo": "jugador_descarta",
+                    "datos": {
+                        "player_id": current_player_id,
+                        "game_id": game_id,
+                        "discarded_cards": discarded_payload,
+                        "remaining_hand": remaining_hand_payload
+                    }
+                }, str(game_id))
+
+                hand_count = len(remaining_hand)
+
+            # Robar hasta tener 6 si falta
+            if hand_count < 6:
+                try:
+                    await robar_logic(str(game_id), str(current_player_id), db)
+                except HTTPException:
+                    pass  # Si no puede robar, continuar igualmente
 
         # Obtener el orden de turnos
         turn_order = get_turn_order(game_id, db)
@@ -1068,7 +1169,7 @@ async def next_turn_logic(game_id: int, db) -> Dict:
             pass
 
         # Devolver el nuevo jugador con el turno
-        return {"game_id": game_id, "new_turn_player_id": next_player_id}
+        return {"game_id": game_id, "new_turn_player_id": next_player_id, "auto": auto}
 
 async def robar_logic(game_id: str, player_id: str, db) -> dict:
     """Robar carta(s) desde el mazo persistido en Deck"""
@@ -5924,7 +6025,7 @@ async def _run_turn_timer(game_id: int, db, epoch: int) -> None:
                             except Exception:
                                 pass
                     # Llamar fuera del lock
-                    await next_turn_logic(game_id, db)
+                    await next_turn_logic(game_id, db, auto=True)
                 except asyncio.CancelledError:
                     return
                 except Exception:
