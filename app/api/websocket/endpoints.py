@@ -1,62 +1,63 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from collections import defaultdict
-import uuid
-import json
-
+from typing import Annotated, Any
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect, Depends
+from requests import Session
+from app.api.websocket.reconnect import reconnect_logic
+from app.api.websocket.manager import manager
+from app.database import SessionLocal, get_db
 websocket_router = APIRouter()
 
-
-class ConnectionManager:
-    def __init__(self):
-        # Cada conexión: (game_id, ws_id, websocket)
-        self.connections: list[tuple[str | None, str, WebSocket]] = []
-
-    async def connect(self, websocket: WebSocket):
-        await websocket.accept()
-        ws_id = str(uuid.uuid4())
-        game_id = None
-        self.connections.append((game_id, ws_id, websocket))
-        await websocket.send_json({"titulo": "websocket id", "datos": {"ws_id": ws_id}})
-
-    async def disconnect(self, websocket: WebSocket):
-        self.connections = [
-            (g, w, ws) for (g, w, ws) in self.connections if ws != websocket
-        ]
-        
-        try:
-            await websocket.close()
-        except Exception:
-            pass
-
-    async def broadcast(self, message: dict | str, game_id: str | None = None):
-        """
-        Enviar mensaje:
-        - Si game_id = None → a todos (ej. lobby)
-        - Si game_id = X → solo a los que están en esa partida
-        """
-        if isinstance(message, dict):
-            message = json.dumps(message)
-        for g, w, ws in self.connections:
-            if game_id is None or g == game_id:
-                await ws.send_text(message)
-
-    def set_game(self, ws_id: str, game_id: str | None):
-        """Actualizar el game_id de una conexión"""
-        for i, (g, w, ws) in enumerate(self.connections):
-            if w == ws_id:
-                self.connections[i] = (game_id, ws_id, ws)
-                break
-
-
-manager = ConnectionManager()
-
+db_dependency = Annotated[Session, Depends(get_db)]
 
 # Endpoint WS
 @websocket_router.websocket("/ws/partidas")
 async def ws(websocket: WebSocket):
-    await manager.connect(websocket)
+    ws_id = await manager.connect(websocket)
+    db = SessionLocal() 
     try:
         while True:
-            _ = await websocket.receive_text()
+            data = await websocket.receive_json()
+            action = data.get("action")
+            if action == "reconnect":
+                # Esperamos { action: "reconnect", game_id, player_id }
+                # Aceptar game_id/player_id o alias game/player
+                game_id_raw = data.get("game_id", data.get("game"))
+                player_id_raw = data.get("player_id", data.get("player"))
+                if game_id_raw is None or player_id_raw is None:
+                    await manager.send(
+                        {"titulo": "reconnect_error", "datos": {"detail": "Faltan game_id y/o player_id"}},
+                        ws_id,
+                    )
+                    continue
+                try:
+                    game_id = int(game_id_raw)
+                    player_id = int(player_id_raw)
+                except Exception:
+                    await manager.send(
+                        {"titulo": "reconnect_error", "datos": {"detail": "game_id/player_id inválidos"}},
+                        ws_id,
+                    )
+                    continue
+                try:
+                    await reconnect_logic(player_id, game_id, ws_id, db)
+                    # Opcional: ACK explícito
+                    await manager.send(
+                        {"titulo": "reconnect_ok", "datos": {"game_id": game_id, "player_id": player_id}},
+                        ws_id,
+                    )
+                except HTTPException as e:
+                    await manager.send(
+                        {
+                            "titulo": "reconnect_error",
+                            "datos": {
+                                "game_id": game_id,
+                                "player_id": player_id,
+                                "status_code": e.status_code,
+                                "detail": e.detail,
+                            },
+                        },
+                        ws_id,
+                    )
     except WebSocketDisconnect:
         await manager.disconnect(websocket)
+    finally:
+        db.close()

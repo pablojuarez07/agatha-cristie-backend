@@ -1,11 +1,9 @@
-# app/game/card_selection.py
-
 from typing import List, Dict, Optional
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from app.models import *
 from app.schemas import CardBase
-from app.api.websocket.endpoints import manager
+from app.api.websocket.manager import manager
 
 
 
@@ -287,3 +285,138 @@ class CardSelectionService:
             "game_id": game_id,
             "event_card_id": event_card_id
         }
+        
+
+    async def select_card_for_trade_or_folly(
+        self,
+        game_id: int,
+        player_id: int,
+        selected_card_id: int,
+        event_name: str,
+        to_player_id: Optional[int] = None
+    ) -> Dict:
+        """
+        Selecciona una carta de la mano del jugador para ser enviada en:
+        - card_trade
+        - dead_card_folly
+
+        No mueve la carta. Solo valida y anuncia la selección por WebSocket.
+        El movimiento real se realiza con el endpoint /enviar_carta.
+        """
+ 
+        # Validar jugador y carta en mano
+        player = self._db.query(Player).filter(
+            Player.player_id == player_id,
+            Player.game_id == game_id
+        ).first()
+        if not player:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Jugador no encontrado")
+
+        card = self._db.query(Card).filter(
+            Card.card_id == selected_card_id,
+            Card.game_id == game_id,
+            Card.player_id == player_id,
+            Card.discarded.is_(False)
+        ).first()
+        if not card:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Carta no válida para seleccionar")
+
+        # No bloquear por tipo: si es devious, se maneja en enviar_carta (no se agrega al receptor)
+        selected_card_dict = {
+            "card_id": card.card_id,
+            "game_id": card.game_id,
+            "player_id": card.player_id,
+            "card_type": card.card_type,
+            "description": card.description,
+            "discarded": card.discarded
+        }
+
+        # Mano actualizada (solo para mostrar; no modificamos dueño aún)
+        updated_hand = await self._get_player_hand(game_id, player_id)
+        updated_hand_dicts = [c.dict() for c in updated_hand]
+
+        # Anunciar selección al front: siguiente paso es /enviar_carta
+        await manager.broadcast({
+            "titulo": "enviar_carta", # TENGO QUE VER BIEN ESTO
+            "datos": {
+                "game_id": game_id,
+                "event_name": event_name,
+                "player_id": player_id,
+                "to_player_id": to_player_id,
+                "selected_card": selected_card_dict, 
+                "remaining_hand": updated_hand_dicts
+            }
+        }, str(game_id))
+
+        return {
+            "message": "enviar_carta",
+            "event_executed": f"{event_name}_select_card",
+            "game_id": game_id,
+            "player_id": player_id,
+            "to_player_id": to_player_id,
+            "selected_card": selected_card_dict,
+            "remaining_hand": updated_hand_dicts,
+            "discarded_cards": []
+        }
+        
+    async def _get_player_hand_dicts(self, game_id: int, player_id: int) -> List[Dict]:
+        hand = await self._get_player_hand(game_id, player_id)
+        return [c.dict() for c in hand]
+
+    async def prepare_hand_selection_for_trade(
+        self, game_id: int, actor_id: int, target_id: int, event_card_id: int
+    ) -> Dict:
+        """
+        Prepara y emite por WS las manos de ambos jugadores para Card Trade.
+        """
+        actor_hand = await self._get_player_hand_dicts(game_id, actor_id)
+        target_hand = await self._get_player_hand_dicts(game_id, target_id)
+        pairs = [
+            {"from_player_id": actor_id, "to_player_id": target_id},
+            {"from_player_id": target_id, "to_player_id": actor_id}
+        ]
+        await manager.broadcast({
+            "titulo": "elegir_cartas",
+            "datos": {
+                "game_id": game_id,
+                "event_name": "card_trade",
+                "event_card_id": event_card_id,
+                "pairs": pairs,
+                "players_choices": [
+                    {"player_id": actor_id, "to_player_id": target_id, "hand": actor_hand},
+                    {"player_id": target_id, "to_player_id": actor_id, "hand": target_hand},
+                ]
+            }
+        }, str(game_id))
+        return {"game_id": game_id, "event_name": "card_trade", "pairs": pairs}
+
+    async def prepare_hand_selection_for_folly(
+        self, game_id: int, pairs: List[Dict], event_card_id: int, direction: str
+    ) -> Dict:
+        """
+        Prepara y emite por WS las manos de todos los jugadores para Dead Card Folly.
+        pairs: lista de {"from_player_id", "to_player_id"} en orden de turnos y dirección.
+        """
+        # Unificar por from_player_id para no repetir
+        unique = {}
+        for p in pairs:
+            unique[p["from_player_id"]] = p["to_player_id"]
+        players_choices = []
+        for from_pid, to_pid in unique.items():
+            hand = await self._get_player_hand_dicts(game_id, from_pid)
+            players_choices.append({"player_id": from_pid, "to_player_id": to_pid, "hand": hand})
+
+        await manager.broadcast({
+            "titulo": "elegir_cartas",
+            "datos": {
+                "game_id": game_id,
+                "event_name": "dead_card_folly",
+                "event_card_id": event_card_id,
+                "direction": direction,
+                "pairs": pairs,
+                "players_choices": players_choices
+            }
+        }, str(game_id))
+        return {"game_id": game_id, "event_name": "dead_card_folly", "pairs": pairs, "direction": direction}
+
+        

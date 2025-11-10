@@ -63,6 +63,14 @@ async def test_robar_draft_success_preserves_position_and_replaces_from_regular_
     # Mano luego de robar: 6 cartas (agregamos la seleccionada)
     hand_after = hand_before + [selected_card]
 
+    # Query 0: Game en progreso y turno del jugador
+    q_game = MagicMock()
+    game = MagicMock(spec=Game)
+    game.game_id = game_id
+    game.state = "in_progress"
+    game.turn_player_id = player_id
+    q_game.filter.return_value.first.return_value = game
+
     # Query 1: current_hand
     q_current_hand = MagicMock()
     q_current_hand.filter.return_value.all.return_value = hand_before
@@ -101,14 +109,15 @@ async def test_robar_draft_success_preserves_position_and_replaces_from_regular_
     q_updated_hand = MagicMock()
     q_updated_hand.filter.return_value.all.return_value = hand_after
 
-    # Orden de llamadas
+    # Orden de llamadas (incluye validación de turno al inicio)
     mock_db.query.side_effect = [
-        q_current_hand,     # 1
-        q_draft_card,       # 2
-        q_deck_row,         # 3
-        q_next_regular,     # 4
-        q_draft_join_resp,  # 5
-        q_updated_hand      # 6
+        q_game,            # 0
+        q_current_hand,    # 1
+        q_draft_card,      # 2
+        q_deck_row,        # 3
+        q_next_regular,    # 4
+        q_draft_join_resp, # 5
+        q_updated_hand     # 6
     ]
 
     with patch("app.crud.manager.broadcast", new=AsyncMock()) as bcast, \
@@ -122,7 +131,6 @@ async def test_robar_draft_success_preserves_position_and_replaces_from_regular_
 
     # Assert: carta seleccionada asignada al jugador
     assert selected_card.player_id == player_id
-
     # Se libera su deck_row del draft y se marca tomada
     assert selected_deck.draft is False
     assert selected_deck.taken is True
@@ -161,30 +169,25 @@ async def test_robar_draft_success_preserves_position_and_replaces_from_regular_
 async def test_robar_draft_rejects_when_hand_full():
     # Arrange
     mock_db = MagicMock()
-    player_id, game_id, card_id = 11, 22, 333
+    player_id, game_id = 1, 2
+
+    # Game en progreso y turno del jugador
+    q_game = MagicMock()
+    game = MagicMock(spec=Game)
+    game.state = "in_progress"
+    game.turn_player_id = player_id
+    q_game.filter.return_value.first.return_value = game
 
     # Mano con 6 cartas
-    full_hand = [MagicMock(spec=Card) for _ in range(6)]
-    for c in full_hand:
-        c.player_id = player_id
-        c.game_id = game_id
-        c.discarded = False
+    q_hand = MagicMock()
+    q_hand.filter.return_value.all.return_value = [MagicMock(spec=Card) for _ in range(6)]
 
-    q_current_hand = MagicMock()
-    q_current_hand.filter.return_value.all.return_value = full_hand
-
-    mock_db.query.side_effect = [q_current_hand]
+    mock_db.query.side_effect = [q_game, q_hand]
 
     with patch("app.crud.manager.broadcast", new=AsyncMock()) as bcast:
-        # Act / Assert
         with pytest.raises(Exception) as excinfo:
-            await robar_draft_logic({
-                "player_id": player_id,
-                "game_id": game_id,
-                "card_id": card_id
-            }, mock_db)
+            await robar_draft_logic({"player_id": player_id, "game_id": game_id, "card_id": 999}, mock_db)
 
-    # Debe ser HTTPException 400
     assert "400" in str(excinfo.value) or "mano del jugador está completa" in str(excinfo.value).lower()
     mock_db.commit.assert_not_called()
     assert getattr(bcast, "await_args_list", []) == []
@@ -195,6 +198,13 @@ async def test_robar_draft_card_not_in_draft_404():
     # Arrange
     mock_db = MagicMock()
     player_id, game_id, card_id = 1, 2, 999
+
+    # Game ok y turno del jugador
+    q_game = MagicMock()
+    game = MagicMock(spec=Game)
+    game.state = "in_progress"
+    game.turn_player_id = player_id
+    q_game.filter.return_value.first.return_value = game
 
     # Mano < 6
     q_hand = MagicMock()
@@ -208,7 +218,7 @@ async def test_robar_draft_card_not_in_draft_404():
         .first
     ).return_value = None
 
-    mock_db.query.side_effect = [q_hand, q_draft]
+    mock_db.query.side_effect = [q_game, q_hand, q_draft]
 
     with patch("app.crud.manager.broadcast", new=AsyncMock()) as b:
         with pytest.raises(Exception) as excinfo:
@@ -224,6 +234,13 @@ async def test_robar_draft_missing_deck_row_for_selected_card_404():
     # Arrange
     mock_db = MagicMock()
     player_id, game_id, card_id = 5, 6, 700
+
+    # Game en progreso y turno del jugador
+    q_game = MagicMock()
+    game = MagicMock(spec=Game)
+    game.state = "in_progress"
+    game.turn_player_id = player_id
+    q_game.filter.return_value.first.return_value = game
 
     # Mano < 6
     q_hand = MagicMock()
@@ -247,7 +264,7 @@ async def test_robar_draft_missing_deck_row_for_selected_card_404():
     q_deck = MagicMock()
     q_deck.filter.return_value.first.return_value = None
 
-    mock_db.query.side_effect = [q_hand, q_draft, q_deck]
+    mock_db.query.side_effect = [q_game, q_hand, q_draft, q_deck]
 
     with patch("app.crud.manager.broadcast", new=AsyncMock()) as b:
         with pytest.raises(Exception) as excinfo:
@@ -277,6 +294,13 @@ async def test_robar_draft_no_regular_cards_to_replace_keeps_two_in_draft_and_br
 
     # Mano < 6
     q_hand = MagicMock(); q_hand.filter.return_value.all.return_value = []
+
+    # Game en progreso y turno del jugador
+    q_game = MagicMock()
+    game = MagicMock(spec=Game)
+    game.state = "in_progress"
+    game.turn_player_id = player_id
+    q_game.filter.return_value.first.return_value = game
 
     # draft_card (first)
     q_draft = MagicMock()
@@ -312,7 +336,7 @@ async def test_robar_draft_no_regular_cards_to_replace_keeps_two_in_draft_and_br
     q_updated = MagicMock()
     q_updated.filter.return_value.all.return_value = [selected]
 
-    mock_db.query.side_effect = [q_hand, q_draft, q_deck_row, q_next, q_draft_resp, q_updated]
+    mock_db.query.side_effect = [q_game, q_hand, q_draft, q_deck_row, q_next, q_draft_resp, q_updated]
 
     with patch("app.crud.manager.broadcast", new=AsyncMock()) as b, \
          patch("app.crud.GameService.remaining_cards", return_value=10):
@@ -331,3 +355,33 @@ async def test_robar_draft_no_regular_cards_to_replace_keeps_two_in_draft_and_br
     payloads = [c.args[0] for c in getattr(b, "await_args_list", [])]
     titles = [p.get("titulo") for p in payloads if isinstance(p, dict)]
     assert "jugador_repone" in titles and "robar_draft" in titles
+
+
+@pytest.mark.asyncio
+async def test_robar_draft_rejects_when_not_player_turn_broadcasts_error():
+    # Arrange
+    mock_db = MagicMock()
+    player_id, game_id, card_id = 7, 8, 9000
+
+    # Game existe pero NO es el turno del jugador
+    q_game = MagicMock()
+    game = MagicMock(spec=Game)
+    game.state = "in_progress"
+    game.turn_player_id = 999  # distinto del player
+    q_game.filter.return_value.first.return_value = game
+
+    mock_db.query.side_effect = [q_game]
+
+    with patch("app.crud.manager.broadcast", new=AsyncMock()) as b:
+        with pytest.raises(Exception) as excinfo:
+            await robar_draft_logic({"player_id": player_id, "game_id": game_id, "card_id": card_id}, mock_db)
+
+    # Debe ser 400 y emitir mensaje_error
+    assert "400" in str(excinfo.value) or "no es tu turno" in str(excinfo.value).lower()
+    assert getattr(mock_db, "commit").call_count == 0
+    # Validar broadcast de error
+    assert len(getattr(b, "await_args_list", [])) >= 1
+    payload = b.await_args_list[0].args[0]
+    assert payload["titulo"] == "mensaje_error"
+    assert payload["datos"]["status_code"] == 400
+    assert payload["datos"]["detail"] == "No es tu turno"

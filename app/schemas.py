@@ -111,6 +111,7 @@ class CardSelectionRequest(BaseModel):
     event_name: str = "card_selection"
     event_card_id: Optional[int] = None
     available_cards: Optional[List[CardBase]] = None
+    to_player_id: Optional[int] = None
 
 class CardSelectionResponse(BaseModel):
     message: str
@@ -242,3 +243,17 @@ class ConfirmEventEffectRequest(BaseModel):
     game_id: int
     player_id: int            # actor que jugó la carta de evento
     event_card_id: int        # id de la carta de evento en mano del actor
+    
+class ElegirDireccionEventRequest(BaseModel):
+    game_id: int
+    player_id: int
+    event_card_id: Optional[int] = None
+    direction: Literal["left", "right"]
+
+
+class EnviarCartaRequest(BaseModel):
+    game_id: int
+    from_player_id: int
+    to_player_id: int
+    card_id: int
+    event_card_id: Optional[int] = None
