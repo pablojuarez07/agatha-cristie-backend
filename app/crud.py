@@ -4533,6 +4533,7 @@ async def process_card_selection_logic(select_data: Dict, db) -> Dict:
                 player_id=player_id,
                 selected_card_id=selected_card_id,
                 event_name=event_name,
+                event_card_id=event_card_id,
                 to_player_id=to_player_id,
             )
 

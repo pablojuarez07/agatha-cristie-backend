@@ -290,6 +290,7 @@ class CardSelectionService:
         player_id: int,
         selected_card_id: int,
         event_name: str,
+        event_card_id: int,
         to_player_id: Optional[int] = None
     ) -> Dict:
         """
@@ -340,7 +341,8 @@ class CardSelectionService:
                 "event_name": event_name,
                 "player_id": player_id,
                 "to_player_id": to_player_id,
-                "selected_card": selected_card_dict, 
+                "selected_card": selected_card_dict,
+                "event_card_id": event_card_id,
                 "remaining_hand": updated_hand_dicts
             }
         }, str(game_id))
