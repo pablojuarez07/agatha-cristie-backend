@@ -2419,6 +2419,17 @@ async def play_not_so_fast_logic(body: Dict, db) -> Dict:
                 db.delete(detective_set)
                 db.flush()
                 
+                await manager.broadcast(
+                    {
+                        "titulo": "set_devuelto",
+                        "datos": {
+                            "game_id": game_id,
+                            "removed_set_id": set_id,
+                        },
+                    },
+                    str(game_id),
+                )
+                
                 owner_hand = (
                     db.query(Card)
                     .filter(
