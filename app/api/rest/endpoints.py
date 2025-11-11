@@ -1,4 +1,4 @@
-from fastapi import APIRouter, status, Depends
+from fastapi import APIRouter, status, Depends, Body
 from typing import List, Annotated
 from app import models
 from app.database import SessionLocal, engine, get_db
@@ -176,3 +176,61 @@ async def event_choose_set(body: ChooseSetEventRequest, db: db_dependency):
             detail=f"Error interno del servidor: {str(e)}"
         )
         
+@router.put("/robar_draft", status_code=status.HTTP_200_OK)
+async def robar_draft(
+    request: RobarDraftRequest,
+    db: Annotated[Session, Depends(get_db)]
+):
+    """
+    Roba una carta del mazo draft y la asigna al jugador.
+    Reemplaza la carta robada con la siguiente del mazo regular.
+    Retorna las cartas draft actualizadas y la mano del jugador.
+    """
+    try:
+        result = await robar_draft_logic(request.dict(), db)
+        return result
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error interno: {str(e)}")
+    
+@router.put("/elegir_direccion_evento")
+async def elegir_direccion_evento(payload: ElegirDireccionEventRequest, db=Depends(get_db)):
+    """
+    Elegir dirección para Dead Card Folly.
+    payload: { game_id, player_id, event_card_id, direction: "left"|"right" }
+    """
+    return await choose_direction_event_logic(payload.model_dump(), db)
+
+@router.put("/enviar_carta")
+async def enviar_carta(payload: EnviarCartaRequest, db=Depends(get_db)):
+    """
+    Enviar carta entre jugadores (eventos o devious).
+    payload: { game_id, from_player_id, to_player_id, card_id }
+    """
+    return await enviar_carta_logic(payload.model_dump(), db)
+
+@router.delete("/abandonar_partida/{player_id}/{ws_id}", status_code=status.HTTP_200_OK)
+async def abandonar_partida(
+    player_id: int,
+    ws_id: str,
+    db: Annotated[Session, Depends(get_db)]
+):
+    """
+    Elimina al jugador del lobby si no es host y la partida no inició.
+    Si es host, elimina la partida completa (solo si no inició).
+    """
+    try:
+        return await abandon_game_logic(player_id, ws_id, db)
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error en abandonar_partida: {str(e)}")
+
+@router.put("/jugar_not_so_fast", response_model=dict, status_code=status.HTTP_200_OK)
+async def jugar_not_so_fast(body: NotSoFastPlayRequest, db: db_dependency):
+    return await play_not_so_fast_logic(body.model_dump(), db)
+
+@router.put("/confirmar_evento", response_model=dict, status_code=status.HTTP_200_OK)
+async def confirmar_evento(body: ConfirmEventEffectRequest, db: db_dependency):
+    return await confirmar_evento_logic(body.model_dump(), db)

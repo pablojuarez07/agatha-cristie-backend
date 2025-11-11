@@ -1,5 +1,5 @@
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch, AsyncMock
 from fastapi import HTTPException
 from app.crud import robar_logic
 from app.models import Game, Player, Card, Deck
@@ -189,7 +189,11 @@ class TestRobarLogic:
     async def test_robar_logic_no_cards_available(self, mock_db, mock_game_service, mock_player_service):
         """Test cuando no hay cartas disponibles en el mazo"""
         with patch('app.crud.GameService', return_value=mock_game_service), \
-             patch('app.crud.PlayerService', return_value=mock_player_service):
+             patch('app.crud.PlayerService', return_value=mock_player_service), \
+             patch('app.crud.manager.broadcast', new=AsyncMock()) as _:
+            # Asegurar que no haya sockets con ws=None heredados de otros tests
+            import app.crud as crud_mod
+            crud_mod.manager.connections = []
             
             # Configurar mocks
             mock_player_service.player_hand_count.return_value = 3
